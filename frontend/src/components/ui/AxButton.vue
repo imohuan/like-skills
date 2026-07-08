@@ -4,10 +4,10 @@ import type { ButtonSize, ButtonVariant, RoundedSize } from './types'
 import { ROUNDED_CLASSES, CONTROL_SIZE_CLASSES } from './common'
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-[#3c3c3a] text-white hover:bg-[#171717]',
-  outline: 'text-[#171717] bg-white ring-1 ring-[#e9e9e7] hover:bg-[#efefed]',
+  primary: 'bg-[#3c3c3a] text-white hover:bg-[#171717] shadow-sm',
+  outline: 'text-[#171717] bg-white ring-1 ring-[#e9e9e7] hover:bg-[#efefed] shadow-sm',
   ghost: 'text-[#8d8d8a] hover:bg-[#efefed] hover:text-[#171717]',
-  danger: 'text-error hover:bg-error-container hover:text-on-error-container',
+  danger: 'text-error hover:bg-error-container hover:text-on-error-container shadow-sm',
 }
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -60,7 +60,7 @@ const isIconOnly = computed(() =>
 )
 
 const classes = computed(() => [
-  'relative overflow-hidden inline-flex items-center justify-center gap-ax-xs font-medium transition-colors outline-none border-0 shrink-0 shadow-sm',
+  'relative overflow-hidden inline-flex items-center justify-center gap-ax-xs font-medium transition-colors outline-none border-0 shrink-0',
   ROUNDED_CLASSES[props.rounded],
   isIconOnly.value ? 'leading-none' : '',
   isIconOnly.value ? 'leading-none' : '',

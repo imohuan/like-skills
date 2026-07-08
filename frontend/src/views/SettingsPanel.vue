@@ -185,7 +185,7 @@ async function doInstall() {
                     <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">call_split</span>{{ r.branch }}</span>
                     <span>{{ r.commitCount }} commits</span>
                     <span v-if="r.hasRemote" :class="r.ahead > 0 ? 'text-amber-600' : 'text-emerald-600'">{{ r.ahead > 0 ? r.ahead + ' 未推送' : '已同步' }}</span>
-                    <span :class="r.isClean ? 'text-emerald-600' : 'text-error'">{{ r.isClean ? 'Clean' : 'Dirty' }}</span>
+                    <span :class="r.isClean ? 'text-emerald-600' : 'text-amber-600'">{{ r.isClean ? '干净' : '有改动' }}</span>
                   </div>
                 </div>
                 <div class="flex gap-1 shrink-0">

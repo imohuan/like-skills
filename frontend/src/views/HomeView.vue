@@ -255,7 +255,6 @@ function logoClasses(index: number) {
             <div class="mb-3 h-8 w-8 rounded-full bg-[#efefed]" />
             <div class="mb-3 h-4 w-1/2 rounded bg-[#efefed]" />
             <div class="mb-2 h-3 rounded bg-[#efefed]" />
-            <div class="h-3 w-4/5 rounded bg-[#efefed]" />
           </div>
         </div>
       </section>
@@ -265,7 +264,7 @@ function logoClasses(index: number) {
           <h2 class="text-xl font-bold tracking-tight text-[#171717]">已安装的{{ activeTab === "skills" ? "技能" : activeTab === "mcp" ? "MCP" : "提示词" }} <span class="ml-2 text-sm font-normal text-[#8d8d8a]">{{ localItems.length }} 个</span></h2>
         </div>
         <div v-if="loading" class="fade-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <div v-for="n in 8" :key="n" class="h-[126px] animate-pulse rounded-2xl border border-[#e9e9e7] bg-white p-5"><div class="mb-3 h-8 w-8 rounded-full bg-[#efefed]" /><div class="mb-3 h-4 w-1/2 rounded bg-[#efefed]" /><div class="mb-2 h-3 rounded bg-[#efefed]" /><div class="h-3 w-4/5 rounded bg-[#efefed]" /></div>
+          <div v-for="n in 8" :key="n" class="h-[126px] animate-pulse rounded-2xl border border-[#e9e9e7] bg-white p-5"><div class="mb-3 h-8 w-8 rounded-full bg-[#efefed]" /><div class="mb-3 h-4 w-1/2 rounded bg-[#efefed]" /><div class="mb-2 h-3 rounded bg-[#efefed]" /></div>
         </div>
         <div v-else-if="localItems.length" class="fade-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           <article v-for="(item, idx) in localItems" :key="item.name" class="group relative flex flex-col rounded-2xl border border-[#e9e9e7] bg-white p-5 shadow-sm transition-all hover:border-[#d7d7d3] hover:shadow-md hover:-translate-y-0.5 cursor-pointer" :style="{ animationDelay: (Math.min(idx, 12) * 18) + 'ms' }">
@@ -297,7 +296,7 @@ function logoClasses(index: number) {
           <h2 class="text-xl font-bold tracking-tight text-[#171717]">{{ query ? '未找到匹配 "' + query + '" 的内容' : "推荐" + (activeTab === "skills" ? "技能" : activeTab === "mcp" ? "MCP" : "提示词") }}</h2>
         </div>
         <div v-if="loading" class="fade-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <div v-for="n in 12" :key="n" class="h-[126px] animate-pulse rounded-2xl border border-[#e9e9e7] bg-white p-5"><div class="mb-3 h-8 w-8 rounded-full bg-[#efefed]" /><div class="mb-3 h-4 w-1/2 rounded bg-[#efefed]" /><div class="mb-2 h-3 rounded bg-[#efefed]" /><div class="h-3 w-4/5 rounded bg-[#efefed]" /></div>
+          <div v-for="n in 12" :key="n" class="h-[126px] animate-pulse rounded-2xl border border-[#e9e9e7] bg-white p-5"><div class="mb-3 h-8 w-8 rounded-full bg-[#efefed]" /><div class="mb-3 h-4 w-1/2 rounded bg-[#efefed]" /><div class="mb-2 h-3 rounded bg-[#efefed]" /></div>
         </div>
         <div v-else-if="localItems.length === 0 && !loading" class="text-center py-16 text-[#8d8d8a]">
           <span class="material-symbols-outlined text-5xl mb-3 block opacity-40">{{ activeTab === "skills" ? "code" : activeTab === "mcp" ? "cable" : "chat" }}</span>
@@ -325,14 +324,14 @@ function logoClasses(index: number) {
 
     <AxDialog v-model="showSettings" no-header max-width="max-w-[80vw]" body-class="!p-0 !space-y-0">
       <template #default="{ close }">
-        <SettingsPanel />
+        <SettingsPanel @close="close" />
       </template>
     </AxDialog>
 
     <div v-if="detail" class="fade-in fixed inset-0 z-50 overflow-y-auto bg-[#f7f7f6]" role="dialog" aria-modal="true">
       <section class="min-h-dvh bg-[#f7f7f6]">
         <header class="slide-up sticky top-0 z-10 border-b border-[#e9e9e7] bg-white/95 p-7 backdrop-blur">
-          <AxButton class="absolute right-6 top-6" variant="ghost" size="icon-lg" icon="close" aria-label="关闭详情" @click="detail = null" />
+          <AxButton class="!absolute right-6 top-6" variant="ghost" size="icon-lg" icon="close" aria-label="关闭详情" @click="detail = null" />
           <div class="mx-auto flex max-w-[1380px] gap-4 pr-10">
             <div class="grid h-12 w-12 place-items-center rounded-full bg-blue-50"><span class="text-lg font-bold text-blue-600">{{ logoChar(detail.name) }}</span></div>
             <div class="min-w-0">
