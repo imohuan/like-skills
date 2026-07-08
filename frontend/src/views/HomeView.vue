@@ -1,6 +1,7 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from "vue"
 import api from "../api"
+import { useNotify } from "../components/ui/hooks/useNotify"
 import type { IndexEntry } from "../types"
 import EditItemDialog from "../components/EditItemDialog.vue"
 import HomeHeader from "./HomeHeader.vue"
@@ -27,6 +28,7 @@ const sortOptions = ["综合评分", "最新发布", "最多安装", "最多收�
 const detail = ref<any>(null)
 const showSettings = ref(false)
 const showCreateDialog = ref(false)
+const { triggerNotify } = useNotify()
 
 const adapterOptions = [
   { value: "", label: "全部来源" },
@@ -36,6 +38,35 @@ const adapterOptions = [
 ]
 
 const categories = ["全部", "办公效率", "内容创作", "开发编程", "数据分析", "设计多媒体", "AI Agent", "知识管理", "商业运营", "IT 运维与安全"]
+
+// ---- 搜索结果按 source 分组 ----
+interface SuiteGroup {
+  source: string
+  adapter: string
+  items: any[]
+}
+
+
+const groupedResults = computed<SuiteGroup[]>(() => {
+  const map = new Map<string, any[]>()
+  for (const r of searchResults.value) {
+    const key = r.adapter + "::" + r.source
+    if (!map.has(key)) map.set(key, [])
+    map.get(key)!.push(r)
+  }
+  return [...map.entries()]
+    .map(([key, items]) => {
+      const [adapter, source] = key.split("::")
+      return { source, adapter, items }
+    })
+    .sort((a, b) => {
+      const aInstalled = a.items.some((i: any) => isInstalled(i))
+      const bInstalled = b.items.some((i: any) => isInstalled(i))
+      if (aInstalled && !bInstalled) return -1
+      if (!aInstalled && bInstalled) return 1
+      return 0
+    })
+})
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return
@@ -54,6 +85,12 @@ onMounted(async () => {
   skills.value = s
   mcpList.value = m
   prompts.value = p
+  // ensure all items have enabled field
+  for (const list of [skills.value, mcpList.value, prompts.value]) {
+    for (const item of list) {
+      if (item.enabled === undefined) item.enabled = true
+    }
+  }
   loading.value = false
 })
 
@@ -90,28 +127,70 @@ function resultKey(r: any) {
 }
 
 const installing = ref<string | null>(null)
+const installedKeys = ref<Set<string>>(new Set())
 
 async function doInstall(r: any) {
   const key = resultKey(r)
   installing.value = key
   try {
     await api.installFromMarket(r.adapter, r.source)
-    searchResults.value = searchResults.value.filter((item: any) => resultKey(item) !== key)
-  } catch {
+    installedKeys.value = new Set([...installedKeys.value, key])
+    // refresh local lists
+    const [s, m, p] = await Promise.all([
+      api.getSkills(),
+      api.getMcp(),
+      api.getPrompts(),
+    ])
+    skills.value = s
+    mcpList.value = m
+    prompts.value = p
+    for (const list of [skills.value, mcpList.value, prompts.value]) {
+      for (const item of list) {
+        if (item.enabled === undefined) item.enabled = true
+      }
+    }
+    triggerNotify("\"" + r.name + "\" 安装成功", "success", "安装完成")
+  } catch (e: any) {
+    triggerNotify("\"" + r.name + "\" 安装失败：" + (e?.message || "未知错误"), "error", "安装失败")
   }
   installing.value = null
 }
 
+function isInstalled(r: any): boolean {
+  return installedKeys.value.has(resultKey(r))
+}
+
 async function toggleLocalEnabled(item: IndexEntry) {
-  if (activeTab.value === "skills") {
-    await api.removeSkill(item.name)
-    skills.value = skills.value.filter(s => s.name !== item.name)
-  } else if (activeTab.value === "mcp") {
-    await api.removeMcp(item.name)
-    mcpList.value = mcpList.value.filter(m => m.name !== item.name)
-  } else {
-    await api.removePrompt(item.name)
-    prompts.value = prompts.value.filter(p => p.name !== item.name)
+  const newEnabled = !item.enabled
+  item.enabled = newEnabled
+  try {
+    if (item.type === "skill" || item.type === "mcp-config" || item.type === "mcp-code") {
+      if (item.type === "skill") await api.toggleSkillEnabled(item.name, newEnabled)
+      else await api.toggleMcpEnabled(item.name, newEnabled)
+    } else {
+      await api.togglePromptEnabled(item.name, newEnabled)
+    }
+  } catch {
+    item.enabled = !newEnabled
+  }
+}
+
+async function deleteLocalItem(item: IndexEntry) {
+  if (!window.confirm("确认删除 \"" + item.name + "\"？此操作不可恢复，文件将被永久删除。")) return
+  try {
+    if (item.type === "skill" || item.type === "mcp-config" || item.type === "mcp-code") {
+      if (item.type === "skill") await api.removeSkill(item.name)
+      else await api.removeMcp(item.name)
+    } else {
+      await api.removePrompt(item.name)
+    }
+    // remove from local list
+    if (activeTab.value === "skills") skills.value = skills.value.filter(s => s.name !== item.name)
+    else if (activeTab.value === "mcp") mcpList.value = mcpList.value.filter(m => m.name !== item.name)
+    else prompts.value = prompts.value.filter(p => p.name !== item.name)
+    triggerNotify("\"" + item.name + "\" 已删除", "success", "删除成功")
+  } catch {
+    triggerNotify("删除 \"" + item.name + "\" 失败", "error", "删除失败")
   }
 }
 
@@ -127,6 +206,7 @@ function switchTab(tab: "skills" | "mcp" | "prompts") {
 }
 
 function addCreatedItem(entry: IndexEntry) {
+  if (entry.enabled === undefined) entry.enabled = true
   if (activeTab.value === "skills") skills.value = [entry, ...skills.value]
   else if (activeTab.value === "mcp") mcpList.value = [entry, ...mcpList.value]
   else prompts.value = [entry, ...prompts.value]
@@ -154,6 +234,22 @@ const logoColors = [
 function logoClasses(index: number) {
   return logoColors[index % logoColors.length]
 }
+
+
+function typeLabelShort(t: string): string {
+  if (t === "skill") return "技能"
+  if (t === "mcp") return "MCP"
+  if (t === "prompt") return "提示词"
+  return t
+}
+
+const detailSuiteItems = computed(() => {
+  if (!detail.value) return undefined
+  const group = groupedResults.value.find(g =>
+    g.items.some((i: any) => resultKey(i) === resultKey(detail.value))
+  )
+  return group?.items.length && group.items.length > 1 ? group.items : undefined
+})
 </script>
 
 <template>
@@ -170,7 +266,7 @@ function logoClasses(index: number) {
 
     <main class="flex-1 mx-auto w-full max-w-[1560px] px-6 py-8">
       <section class="mb-8">
-        <div class="flex items-end gap-3 mb-4">
+        <div class="flex items-center gap-3 mb-4">
           <div class="flex-1 max-w-xl">
             <label class="sr-only" for="main-search">搜索技能</label>
             <AxInput id="main-search" v-model="query" placeholder="搜索技能、MCP、提示词..." size="lg" rounded="xs" class="[&_input]:bg-white [&_input]:border [&_input]:border-[#e9e9e7] [&_input]:hover:bg-[#efefed] [&_input]:focus:ring-2 [&_input]:focus:ring-primary/10 [&_input]:focus:border-transparent [&_input]:transition-colors [&_input]:shadow-sm" @keydown.enter="doSearch">
@@ -189,7 +285,7 @@ function logoClasses(index: number) {
           <div class="flex gap-1.5 overflow-x-auto pb-1 text-sm text-[#8d8d8a] flex-1 thin-scroll">
             <button v-for="cat in categories" :key="cat" class="shrink-0 rounded-lg px-3 py-1.5 transition-colors" :class="activeCat === cat ? 'bg-[#efefed] text-[#171717] font-medium' : 'hover:bg-[#f4f4f3] hover:text-[#171717]'" @click="activeCat = cat">{{ cat }}</button>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
+          <div class="flex shrink-0 items-center gap-2 ml-4">
             <span class="text-sm text-[#8d8d8a]">排序</span>
             <AxSelect v-model="sortBy" :options="sortOptions.map(s => ({ value: s, label: s }))" placeholder="综合评分" size="lg" trigger-max-width="130px" />
           </div>
@@ -198,35 +294,81 @@ function logoClasses(index: number) {
 
       <section v-if="searchResults.length > 0 && !showInstalled" class="mb-10">
         <div class="mb-4 flex items-center justify-between">
-          <h2 class="text-xl font-bold tracking-tight text-[#171717]">搜索结果 <span class="ml-2 text-sm font-normal text-[#8d8d8a]">{{ searchResults.length }} 个</span></h2>
+          <h2 class="text-xl font-bold tracking-tight text-[#171717]">搜索结果 <span class="ml-2 text-sm font-normal text-[#8d8d8a]">{{ searchResults.length }} 项技能</span></h2>
+          <span class="text-sm text-[#8d8d8a]">{{ groupedResults.length }} 个套件/独立项</span>
         </div>
         <div class="fade-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <article v-for="(r, idx) in searchResults" :key="resultKey(r)" class="group relative flex flex-col rounded-2xl border border-[#e9e9e7] bg-white p-5 shadow-sm transition-all hover:border-[#d7d7d3] hover:shadow-md hover:-translate-y-0.5" :style="{ animationDelay: (Math.min(idx, 12) * 18) + 'ms' }">
-            <button class="absolute inset-0 rounded-2xl" :aria-label="'查看 ' + r.name + ' 详情'" @click="detail = r" />
-            <div class="flex items-start gap-3">
-              <div class="grid h-9 w-9 shrink-0 place-items-center rounded-full" :class="logoClasses(idx)[0]">
-                <span class="text-sm font-bold" :class="logoClasses(idx)[1]">{{ logoChar(r.name) }}</span>
+          <template v-for="(suite, sIdx) in groupedResults" :key="suite.adapter + ':' + suite.source">
+            <!-- ===== 套件卡片（多个 item） ===== -->
+            <article
+              v-if="suite.items.length > 1"
+              class="group relative flex flex-col rounded-2xl border shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 cursor-pointer"
+              :class="suite.items.some((i: any) => isInstalled(i)) ? 'border-green-200/60 bg-white/50 opacity-70' : 'border-indigo-200/60 bg-white hover:border-indigo-300'"
+              :style="{ animationDelay: (Math.min(sIdx, 12) * 18) + 'ms' }"
+              @click="detail = suite.items[0]"
+            >
+              <div class="p-5 pb-3">
+                <div class="flex items-start gap-3">
+                  <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-indigo-50 to-blue-100">
+                    <span class="material-symbols-outlined text-indigo-500 text-xl">package_2</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="clamp1 text-sm font-bold text-[#171717]">{{ suite.source }}</h3>
+                    <p class="mt-0.5 text-xs text-[#8d8d8a]">{{ suite.items.length }} 个技能 · {{ suite.adapter }}</p>
+                  </div>
+                  <span class="material-symbols-outlined text-[#c4c4c0] text-lg shrink-0">chevron_right</span>
+                </div>
               </div>
-              <div class="min-w-0 flex-1">
-                <h3 class="clamp1 text-sm font-bold text-[#171717]">{{ r.name }}</h3>
-                <p class="clamp2 mt-2 text-xs leading-5 text-[#8d8d8a]">{{ r.description }}</p>
+              <div class="mt-auto flex items-center gap-2 px-5 pb-4 pt-2 text-[11px] text-[#8d8d8a]">
+                <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">download</span>{{ suite.items.reduce((s: number, i: any) => s + (i.installs ?? 0), 0) }}</span>
+                <span class="px-1.5 py-0.5 rounded text-[11px] bg-indigo-50 text-indigo-600">{{ suite.adapter }}</span>
+                <span class="text-xs">共 {{ suite.items.length }} 项</span>
+                <span v-if="suite.items.some((i: any) => isInstalled(i))" class="ml-auto px-1.5 py-0.5 rounded text-[10px] bg-green-50 text-green-600 font-medium flex items-center gap-0.5">
+                  <span class="material-symbols-outlined text-[11px]">check_circle</span>已安装
+                </span>
               </div>
-              <AxButton
-                class="relative z-10"
-                variant="ghost"
-                size="icon-lg"
-                :icon="installing === resultKey(r) ? 'progress_activity' : 'download'"
-                :disabled="installing === resultKey(r)"
-                aria-label="安装"
-                @click.stop="doInstall(r)"
-              />
-            </div>
-            <div class="mt-auto flex items-center gap-3 pt-3 text-[11px] text-[#8d8d8a]">
-              <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">download</span>{{ r.installs ?? "--" }}</span>
-              <span class="px-1.5 py-0.5 rounded text-[11px] bg-[#f4f4f3]">{{ r.adapter }}</span>
-              <span v-if="r.version" class="ml-auto font-mono">v{{ r.version }}</span>
-            </div>
-          </article>
+            </article>
+
+            <!-- ===== 单个 item 卡片 ===== -->
+            <article
+              v-else
+              :key="resultKey(suite.items[0])"
+              class="group relative flex flex-col rounded-2xl border p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5"
+              :class="isInstalled(suite.items[0]) ? 'border-green-200/60 bg-white/50 opacity-70' : 'border-[#e9e9e7] bg-white hover:border-[#d7d7d3]'"
+              :style="{ animationDelay: (Math.min(sIdx, 12) * 18) + 'ms' }"
+            >
+              <button class="absolute inset-0 rounded-2xl" :aria-label="'查看 ' + suite.items[0].name + ' 详情'" @click="detail = suite.items[0]" />
+              <div class="flex items-start gap-3">
+                <div class="grid h-9 w-9 shrink-0 place-items-center rounded-full" :class="logoClasses(sIdx)[0]">
+                  <span class="text-sm font-bold" :class="logoClasses(sIdx)[1]">{{ logoChar(suite.items[0].name) }}</span>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <h3 class="clamp1 text-sm font-bold text-[#171717]">{{ suite.items[0].name }}</h3>
+                  <p class="clamp2 mt-2 text-xs leading-5 text-[#8d8d8a]">{{ suite.items[0].description }}</p>
+                </div>
+                <AxButton
+                  v-if="!isInstalled(suite.items[0])"
+                  class="relative z-10"
+                  variant="ghost"
+                  size="icon-lg"
+                  :icon="installing === resultKey(suite.items[0]) ? undefined : 'download'"
+                  :loading="installing === resultKey(suite.items[0])"
+                  :disabled="installing === resultKey(suite.items[0])"
+                  aria-label="安装"
+                  @click.stop="doInstall(suite.items[0])"
+                />
+
+              </div>
+              <div class="mt-auto flex items-center gap-2 pt-3 text-[11px] text-[#8d8d8a]">
+                <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">download</span>{{ suite.items[0].installs ?? "--" }}</span>
+                <span class="px-1.5 py-0.5 rounded text-[11px] bg-[#f4f4f3]">{{ suite.items[0].adapter }}</span>
+                <span v-if="suite.items[0].version" class="font-mono">v{{ suite.items[0].version }}</span>
+                <span v-if="isInstalled(suite.items[0])" class="ml-auto px-1.5 py-0.5 rounded text-[10px] bg-green-50 text-green-600 font-medium flex items-center gap-0.5">
+                  <span class="material-symbols-outlined text-[11px]">check_circle</span>已安装
+                </span>
+              </div>
+            </article>
+          </template>
         </div>
       </section>
 
@@ -248,20 +390,25 @@ function logoClasses(index: number) {
           <div v-for="n in 8" :key="n" class="h-[126px] animate-pulse rounded-2xl border border-[#e9e9e7] bg-white p-5"><div class="mb-3 h-8 w-8 rounded-full bg-[#efefed]" /><div class="mb-3 h-4 w-1/2 rounded bg-[#efefed]" /><div class="mb-2 h-3 rounded bg-[#efefed]" /></div>
         </div>
         <div v-else-if="localItems.length" class="fade-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <article v-for="(item, idx) in localItems" :key="item.name" class="group relative flex flex-col rounded-2xl border border-[#e9e9e7] bg-white p-5 shadow-sm transition-all hover:border-[#d7d7d3] hover:shadow-md hover:-translate-y-0.5 cursor-pointer" :style="{ animationDelay: (Math.min(idx, 12) * 18) + 'ms' }">
-            <button class="absolute inset-0 rounded-2xl" :aria-label="'查看 ' + item.name + ' 详情'" @click="detail = item" />
+          <article v-for="(item, idx) in localItems" :key="item.name" class="group relative flex flex-col rounded-2xl border p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 cursor-pointer" :class="item.enabled === false ? 'border-[#e9e9e7] bg-white/40 opacity-50' : 'border-[#e9e9e7] bg-white hover:border-[#d7d7d3]'" :style="{ animationDelay: (Math.min(idx, 12) * 18) + 'ms' }">
+            <button v-if="item.enabled !== false" class="absolute inset-0 z-10 rounded-2xl" :aria-label="'查看 ' + item.name + ' 详情'" @click="detail = item" />
             <div class="flex items-start gap-3">
               <div class="grid h-9 w-9 shrink-0 place-items-center rounded-full" :class="logoClasses(idx)[0]"><span class="text-sm font-bold" :class="logoClasses(idx)[1]">{{ logoChar(item.name) }}</span></div>
               <div class="min-w-0 flex-1">
                 <h3 class="clamp1 text-sm font-bold text-[#171717]">{{ item.name }}</h3>
                 <p class="clamp2 mt-2 text-xs leading-5 text-[#8d8d8a]">{{ item.description }}</p>
               </div>
-              <AxSwitch :model-value="true" size="sm" @update:model-value="toggleLocalEnabled(item)" />
+              <AxSwitch :model-value="item.enabled !== false" size="sm" class="relative z-20" @update:model-value="toggleLocalEnabled(item)" />
             </div>
-            <div class="mt-auto flex items-center gap-3 pt-3 text-[11px] text-[#8d8d8a]">
+            <div class="mt-auto flex items-center gap-2 pt-3 text-[11px] text-[#8d8d8a]">
               <span v-if="item.group" class="px-1.5 py-0.5 rounded bg-[#f4f4f3] font-mono text-xs">{{ item.group }}</span>
               <span class="font-mono">v{{ item.version }}</span>
-              <span v-if="item.origin" class="ml-auto px-1.5 py-0.5 rounded bg-[#f4f4f3] text-xs">{{ item.origin.adapter }}</span>
+              <span v-if="item.origin" class="px-1.5 py-0.5 rounded bg-[#f4f4f3] text-xs">{{ item.origin.adapter }}</span>
+              <span v-if="item.enabled === false" class="ml-auto px-1.5 py-0.5 rounded text-[10px] bg-red-50 text-red-500 font-medium">已停用</span>
+              <span v-else class="ml-auto px-1.5 py-0.5 rounded text-[10px] bg-green-50 text-green-600 font-medium">已启用</span>
+              <button class="relative z-20 shrink-0 ml-1 p-0.5 rounded hover:bg-red-50 text-[#c4c4c0] hover:text-red-500 transition-colors" :aria-label="'删除 ' + item.name" @click.stop="deleteLocalItem(item)">
+                <span class="material-symbols-outlined text-[14px]">delete</span>
+              </button>
             </div>
           </article>
         </div>
@@ -286,7 +433,7 @@ function logoClasses(index: number) {
         </div>
         <div v-else class="fade-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           <article v-for="(item, idx) in localItems.slice(0, 12)" :key="item.name" class="group relative flex flex-col rounded-2xl border border-[#e9e9e7] bg-white p-5 shadow-sm transition-all hover:border-[#d7d7d3] hover:shadow-md hover:-translate-y-0.5 cursor-pointer" :style="{ animationDelay: (Math.min(idx, 12) * 18) + 'ms' }">
-            <button class="absolute inset-0 rounded-2xl" :aria-label="'查看 ' + item.name + ' 详情'" @click="detail = item" />
+            <button class="absolute inset-0 z-10 rounded-2xl" :aria-label="'查看 ' + item.name + ' 详情'" @click="detail = item" />
             <div class="flex items-start gap-3">
               <div class="grid h-9 w-9 shrink-0 place-items-center rounded-full" :class="logoClasses(idx)[0]"><span class="text-sm font-bold" :class="logoClasses(idx)[1]">{{ logoChar(item.name) }}</span></div>
               <div class="min-w-0 flex-1">
@@ -320,8 +467,11 @@ function logoClasses(index: number) {
       v-if="detail"
       :item="detail"
       :installing-key="installing"
+      :is-installed="isInstalled(detail)"
+      :suite-items="detailSuiteItems"
       @close="detail = null"
       @install="doInstall"
+      @select-item="detail = $event"
     />
   </div>
 </template>

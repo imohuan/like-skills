@@ -27,12 +27,23 @@ function parseFrontmatter(content: string): { name: string; description: string 
   if (end === -1) return result
   const fm = content.slice(3, end)
   const lines = fm.split('\n')
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
     const trimmed = line.trim()
     const colonIdx = trimmed.indexOf(':')
     if (colonIdx === -1) continue
     const key = trimmed.slice(0, colonIdx).trim()
     let value = trimmed.slice(colonIdx + 1).trim()
+    if ((value === '>' || value === '|') && key === 'description') {
+      const block: string[] = []
+      for (let j = i + 1; j < lines.length; j++) {
+        if (!lines[j].startsWith(' ') && lines[j].trim().includes(':')) break
+        if (lines[j].trim()) block.push(lines[j].trim())
+        i = j
+      }
+      result.description = block.join(value === '>' ? ' ' : '\n')
+      continue
+    }
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
       value = value.slice(1, -1)
     }
@@ -56,13 +67,42 @@ class VercelSkillsAdapter implements SourceAdapter {
     const data = await res.json() as { skills?: Array<{ id: string; skillId: string; name: string; installs: number; source: string }> }
     return (data.skills || []).map(s => ({
       name: s.name,
-      description: `${s.name} — ${s.installs} 安装`,
+      description: "来自 " + s.source,
       type: 'skill',
       source: s.source,
       installs: s.installs,
       tags: [],
       adapter: 'vercel-skills',
     }))
+  }
+
+  async getDetail(source: string, name: string): Promise<SearchResult & { detailContent?: string }> {
+    const rawUrl = "https://raw.githubusercontent.com/" + source + "/main/skills/" + name + "/SKILL.md"
+    try {
+      const res = await fetch(rawUrl)
+      if (!res.ok) throw new Error("HTTP " + res.status)
+      const content = await res.text()
+      const fm = parseFrontmatter(content)
+      return {
+        name: fm.name || name,
+        description: fm.description || "来自 " + source,
+        type: "skill",
+        source,
+        tags: [],
+        adapter: "vercel-skills",
+        detailContent: content,
+      }
+    } catch (error) {
+      return {
+        name,
+        description: error instanceof Error ? `详情加载失败：${error.message}` : "来自 " + source,
+        type: "skill",
+        source,
+        tags: [],
+        adapter: "vercel-skills",
+        detailContent: "",
+      }
+    }
   }
 
   async list(opts?: { limit?: number }): Promise<SearchResult[]> {

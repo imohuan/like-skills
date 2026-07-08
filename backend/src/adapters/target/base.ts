@@ -339,3 +339,26 @@ export async function scanMcpJson(
   } catch { /* ignore */ }
   return resources
 }
+/** 扫描目录下的所有文件（非 .md，用于 hooks 等） */
+export async function scanFileDir(
+  dir: string,
+  kind: string,
+  pathPrefix: string,
+): Promise<PlatformResource[]> {
+  const resources: PlatformResource[] = []
+  const { readdir } = await import('node:fs/promises')
+  const { existsSync } = await import('node:fs')
+  if (!existsSync(dir)) return resources
+  const entries = await readdir(dir, { withFileTypes: true })
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    resources.push({
+      kind,
+      name: entry.name,
+      description: '',
+      path: `${pathPrefix}/${entry.name}`,
+      exists: true,
+    })
+  }
+  return resources
+}

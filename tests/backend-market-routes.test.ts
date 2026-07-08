@@ -24,6 +24,17 @@ async function setup(root: string) {
       return [{ name: `found-${query}`, description: "from fake source", type: "skill", source: "fake-id", tags: [], adapter: "fake-source" }]
     },
     async list() { return [] },
+    async getDetail(source: string, name: string) {
+      return {
+        name,
+        description: `detail for ${name}`,
+        type: "skill",
+        source,
+        tags: ["detail"],
+        adapter: "fake-source",
+        detailContent: "---\nname: fake\n---\n\n# Fake Detail",
+      }
+    },
     async install(id: string) {
       return {
         type: "local",
@@ -55,6 +66,27 @@ test("market search uses selected SourceAdapter", async () => {
     assert.equal(response.statusCode, 200)
     assert.equal(response.json()[0].name, "found-abc")
     assert.equal(response.json()[0].adapter, "fake-source")
+    await app.close()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("market detail uses selected SourceAdapter", async () => {
+  const root = await mkdtemp(join(tmpdir(), "like-skills-market-detail-"))
+  try {
+    const app = await setup(root)
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/market/detail?adapter=fake-source&source=fake-repo&name=fake-skill",
+    })
+    assert.equal(response.statusCode, 200)
+    const detail = response.json()
+    assert.equal(detail.name, "fake-skill")
+    assert.equal(detail.description, "detail for fake-skill")
+    assert.equal(detail.source, "fake-repo")
+    assert.equal(detail.adapter, "fake-source")
+    assert.match(detail.detailContent, /Fake Detail/)
     await app.close()
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -117,4 +149,19 @@ test("npm market search separates mcp keyword and query terms", async () => {
   } finally {
     globalThis.fetch = oldFetch
   }
+})
+
+test("vercel-skills search + detail returns superdesign fields", { timeout: 30000 }, async () => {
+  const { default: adapter } = await import(`../backend/src/adapters/source/vercel-skills.ts?superdesign-detail=${Date.now()}`)
+  const results = await adapter.search("superdesign", { limit: 3 })
+  const result = results.find(r => r.name === "superdesign")
+  assert.ok(result, "search should find superdesign")
+  assert.equal(result!.source, "superdesigndev/superdesign-skill")
+
+  const detail = await adapter.getDetail(result!.source, result!.name)
+  assert.equal(detail.name, "superdesign")
+  assert.equal(detail.source, "superdesigndev/superdesign-skill")
+  assert.equal(detail.adapter, "vercel-skills")
+  assert.match(detail.description, /design agent/i)
+  assert.match(detail.detailContent || "", /superdesign/i)
 })

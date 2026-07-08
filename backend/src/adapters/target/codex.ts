@@ -15,7 +15,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile, appendFile } from 'node:fs/promises'
 import * as TOML from 'smol-toml'
 import type { TargetAdapter, InstallReport, PlatformResource } from './base.js'
-import { registerTargetAdapter, rollback, installSkillTo, withFileBackup, scanSkillDir } from './base.js'
+import { registerTargetAdapter, rollback, installSkillTo, withFileBackup, scanSkillDir, scanFileDir } from './base.js'
 import type { Preset } from '../../core/presets.js'
 import { backupPlatformConfig, scanSkillBackupItems } from '../../core/presets.js'
 import type { IndexEntry } from '../../core/indexer.js'
@@ -55,6 +55,10 @@ class CodexAdapter implements TargetAdapter {
     const resources: PlatformResource[] = []
 
     resources.push(...(await scanSkillDir(paths.skillDir, '.agents/skills')))
+
+    // hooks
+    const hooksDir = join(CODEX_HOME, 'hooks')
+    resources.push(...(await scanFileDir(hooksDir, 'hook', '.codex/hooks')))
 
     // Codex MCP 是 TOML 格式，单独处理
     const { existsSync } = await import('node:fs')

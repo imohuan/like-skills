@@ -140,74 +140,89 @@ async function handleSave() {
 <template>
   <AxDialog
     :model-value="modelValue"
-    :title="dialogTitle"
-    :icon="type === 'skill' ? 'code' : type === 'prompt' ? 'chat' : 'cable'"
     maxWidth="max-w-3xl"
+    no-header
+    body-class="!p-0 !space-y-0"
     @update:model-value="(v: boolean) => emit('update:modelValue', v)"
   >
-    <template #default>
-      <div class="space-y-ax-lg">
-        <!-- Meta fields -->
-        <div class="grid grid-cols-2 gap-ax-md">
-          <AxInput
-            v-model="name"
-            label="名称"
-            placeholder="输入名称..."
-            :disabled="isReadonly"
-          />
-          <AxInput
-            v-model="description"
-            label="描述"
-            placeholder="简要描述..."
-            :disabled="isReadonly"
-          />
-        </div>
-        <div class="grid grid-cols-2 gap-ax-md">
-          <AxInput
-            v-model="tagsStr"
-            label="标签"
-            placeholder="用逗号分隔，如: frontend, design"
-            :disabled="isReadonly"
-          />
-          <AxInput
-            v-if="type !== 'mcp'"
-            v-model="group"
-            label="分组"
-            placeholder="分组名..."
-            :disabled="isReadonly"
-          />
+    <template #default="{ close }">
+      <div class="flex max-h-[78vh] flex-col bg-white">
+        <div class="flex h-14 shrink-0 items-center justify-between border-b border-[#e9e9e7] px-6">
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="material-symbols-outlined text-lg text-[#171717]">
+              {{ type === 'skill' ? 'code' : type === 'prompt' ? 'chat' : 'cable' }}
+            </span>
+            <h3 class="truncate text-base font-bold text-[#171717]">{{ dialogTitle }}</h3>
+          </div>
+          <AxButton variant="ghost" size="icon-lg" icon="close" aria-label="关闭" @click="close()" />
         </div>
 
-        <!-- Content editor -->
-        <div>
-          <label class="block text-body-sm font-medium text-on-surface mb-ax-xs">
-            {{ type === 'mcp' ? 'JSON 配置' : '内容 (Markdown)' }}
-          </label>
-          <textarea
-            v-model="content"
-            :disabled="isReadonly"
-            rows="16"
-            class="w-full px-ax-md py-ax-sm bg-surface-container-low border border-outline-variant rounded-xl text-body-sm text-on-surface font-mono resize-y focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors disabled:opacity-60"
-            placeholder="输入内容..."
-          />
+        <div class="flex-1 overflow-y-auto p-6">
+          <div class="space-y-5">
+            <div class="grid grid-cols-2 gap-4">
+              <AxInput
+                v-model="name"
+                placeholder="输入名称..."
+                size="lg"
+                :disabled="isReadonly"
+              />
+              <AxInput
+                v-model="description"
+                placeholder="简要描述..."
+                size="lg"
+                :disabled="isReadonly"
+              />
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <AxInput
+                v-model="tagsStr"
+                placeholder="用逗号分隔，如: frontend, design"
+                size="lg"
+                :disabled="isReadonly"
+              />
+              <AxInput
+                v-if="type !== 'mcp'"
+                v-model="group"
+                placeholder="分组名..."
+                size="lg"
+                :disabled="isReadonly"
+              />
+            </div>
+
+            <div>
+              <label class="mb-2 block text-sm font-medium text-[#171717]">
+                {{ type === 'mcp' ? 'JSON 配置' : '内容 (Markdown)' }}
+              </label>
+              <AxInput
+                v-model="content"
+                multiline
+                :rows="16"
+                resize="vertical"
+                size="lg"
+                placeholder="输入内容..."
+                :disabled="isReadonly"
+                class="font-mono"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-[#e9e9e7] bg-[#f8f8f7] px-6">
+          <AxButton variant="outline" size="lg" icon="close" @click="close()">
+            {{ isReadonly ? '关闭' : '取消' }}
+          </AxButton>
+          <AxButton
+            v-if="!isReadonly"
+            variant="primary"
+            size="lg"
+            icon="save"
+            :disabled="saving"
+            @click="handleSave"
+          >
+            {{ saving ? '保存中...' : '保存' }}
+          </AxButton>
         </div>
       </div>
-    </template>
-
-    <template #footer="{ close }">
-      <AxButton variant="outline" size="sm" icon="close" @click="close()">
-        {{ isReadonly ? '关闭' : '取消' }}
-      </AxButton>
-      <AxButton
-        v-if="!isReadonly"
-        variant="primary"
-        size="sm"
-        icon="save"
-        :disabled="saving"
-        @click="handleSave"
-      >
-        {{ saving ? '保存中...' : '保存' }}
-      </AxButton>
     </template>
   </AxDialog>
 </template>

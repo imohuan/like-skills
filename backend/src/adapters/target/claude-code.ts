@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { mkdir, cp, writeFile, readFile } from 'node:fs/promises'
 import type { TargetAdapter, InstallReport, InstallResultItem, PlatformResource } from './base.js'
-import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup, parseFrontmatterDescription, scanSkillDir, scanMdDir, scanMcpJson } from './base.js'
+import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup, parseFrontmatterDescription, scanSkillDir, scanMdDir, scanMcpJson, scanFileDir } from './base.js'
 import type { Preset, PresetItem } from '../../core/presets.js'
 import { backupPlatformConfig, scanSkillBackupItems } from '../../core/presets.js'
 import type { IndexEntry } from '../../core/indexer.js'
@@ -69,6 +69,10 @@ class ClaudeCodeAdapter implements TargetAdapter {
     // MCP
     const mcpLabel = paths.mcpConfigPath.includes('claude.json') ? '~/.claude.json' : '.mcp.json'
     resources.push(...(await scanMcpJson(paths.mcpConfigPath, mcpLabel)))
+
+    // hooks
+    const hooksDir = join(paths.skillDir, '..', 'hooks')
+    resources.push(...(await scanFileDir(hooksDir, 'hook', '.claude/hooks')))
 
     return resources
   }

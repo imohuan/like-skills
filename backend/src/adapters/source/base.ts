@@ -15,6 +15,7 @@ export interface SearchResult {
   tags?: string[]
   installs?: number
   adapter: string
+  detailContent?: string
 }
 
 export interface FileSpec {
@@ -59,6 +60,9 @@ export interface SourceAdapter {
 
   /** 浏览列表 */
   list(opts?: { limit?: number; cursor?: string }): Promise<SearchResult[]>
+
+  /** 详情（可选，不同来源能力不同） */
+  getDetail?(source: string, name: string): Promise<SearchResult>
 
   /**
    * 安装到仓库
