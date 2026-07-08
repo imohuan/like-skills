@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import type { TargetAdapter, InstallReport } from './base.js'
+import type { TargetAdapter, InstallReport, PlatformResource } from './base.js'
 import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup } from './base.js'
 import type { Preset, PresetItem } from '../../core/presets.js'
 import { backupPlatformConfig, scanSkillBackupItems } from '../../core/presets.js'
@@ -44,6 +44,10 @@ class CursorAdapter implements TargetAdapter {
 
   supportedPromptForms(): string[] { return ['rules'] }
   defaultPromptForm(): string { return 'rules' }
+
+  async scanResources(_opts: { scope: 'global' | 'local'; projectDir?: string }): Promise<PlatformResource[]> {
+    return []
+  }
 
   async installPreset(
     preset: Preset,

@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import type { TargetAdapter, InstallReport } from './base.js'
+import type { TargetAdapter, InstallReport, PlatformResource } from './base.js'
 import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup } from './base.js'
 import type { Preset } from '../../core/presets.js'
 import { backupPlatformConfig, scanSkillBackupItems } from '../../core/presets.js'
@@ -37,6 +37,10 @@ class WorkBuddyAdapter implements TargetAdapter {
 
   supportedPromptForms(): string[] { return ['skill'] }
   defaultPromptForm(): string { return 'skill' }
+
+  async scanResources(_opts: { scope: 'global' | 'local'; projectDir?: string }): Promise<PlatformResource[]> {
+    return []
+  }
 
   async installPreset(
     preset: Preset,

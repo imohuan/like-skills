@@ -24,6 +24,15 @@ export interface InstallReport {
   backupPresetId?: string
 }
 
+/** 平台扫描结果 — 单个资源 */
+export interface PlatformResource {
+  kind: string        // "skill" | "command" | "agent" | "mcp" | "hook" | "rule"
+  name: string
+  description: string
+  path: string        // 平台目录下的相对路径
+  exists: boolean
+}
+
 // ---- 接口 ----
 
 export interface TargetAdapter {
@@ -66,6 +75,12 @@ export interface TargetAdapter {
     scope: 'global' | 'local'
     projectDir?: string
   }): Promise<{ preset: Preset; backupDir: string }>
+
+  /** 扫描平台原生资源（不修改任何文件） */
+  scanResources(opts: {
+    scope: 'global' | 'local'
+    projectDir?: string
+  }): Promise<PlatformResource[]>
 }
 
 // ---- 基类辅助方法 ----
