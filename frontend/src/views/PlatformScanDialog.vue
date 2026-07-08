@@ -108,19 +108,8 @@ doScan()
 </script>
 
 <template>
-  <div class="flex flex-col bg-white" style="height: 80vh;">
-    <!-- Header -->
-    <div class="flex items-center justify-between p-5 pb-3 shrink-0">
-      <div>
-        <h3 class="text-xl font-bold text-[#171717]">
-          {{ isAllPlatforms ? "全部平台" : platformLabel }} 资源扫描
-        </h3>
-        <p class="mt-1 text-sm text-[#8d8d8a]">
-          {{ isAllPlatforms ? "扫描所有已安装平台的资源，同名项自动对比版本差异" : "扫描全局目录下的所有原生资源" }}
-        </p>
-      </div>
-      <AxButton variant="ghost" size="icon-lg" icon="close" aria-label="关闭" @click="emit('close')" />
-    </div>
+  <div class="flex flex-col bg-white relative" style="height: 80vh;">
+    <AxButton class="!absolute right-3 top-3 z-20" variant="ghost" size="icon-lg" icon="close" aria-label="关闭" @click="emit('close')" />
 
     <!-- Loading -->
     <div v-if="loading" class="flex items-center justify-center py-16">
@@ -137,14 +126,8 @@ doScan()
 
     <!-- ===== Tab 切换（单平台 + 全平台统一） ===== -->
     <template v-else-if="scanResult">
-      <!-- Stats bar -->
-      <div class="px-5 pb-3 shrink-0 text-sm text-[#8d8d8a]">
-        共 <span class="font-bold text-[#171717]">{{ totalCount }}</span> 个资源
-        <span v-if="isAllPlatforms && multiVersionCount" class="ml-2 text-indigo-600 font-medium">{{ multiVersionCount }} 个有多版本</span>
-      </div>
-
       <!-- Tab bar -->
-      <nav class="flex gap-1 px-5 pb-3 shrink-0 overflow-x-auto thin-scroll border-b border-[#e9e9e7]">
+      <nav class="flex gap-1 px-3 pt-3 pb-2 shrink-0 overflow-x-auto thin-scroll border-b border-[#e9e9e7]">
         <button
           v-for="kind in kindTabs"
           :key="kind"

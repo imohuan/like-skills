@@ -469,7 +469,7 @@ async function doInstall() {
     </template>
   </AxDialog>
 
-  <AxDialog :model-value="scanPlatform !== null" max-width="max-w-7xl" body-class="!p-3"
+  <AxDialog :model-value="scanPlatform !== null" max-width="max-w-4xl" body-class="!p-3"
     @update:model-value="(v: boolean) => { if (!v) scanPlatform = null }">
     <template #default>
       <PlatformScanDialog v-if="scanPlatform" :platform="scanPlatform" :platform-label="scanPlatformLabel"
