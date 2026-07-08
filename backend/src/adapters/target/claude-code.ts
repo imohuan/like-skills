@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { mkdir, cp, writeFile, readFile } from 'node:fs/promises'
-import type { TargetAdapter, InstallReport, InstallResultItem } from './base.js'
+import type { TargetAdapter, InstallReport, InstallResultItem, PlatformResource } from './base.js'
 import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup } from './base.js'
 import type { Preset, PresetItem } from '../../core/presets.js'
 import { backupPlatformConfig, scanSkillBackupItems } from '../../core/presets.js'
@@ -49,6 +49,109 @@ class ClaudeCodeAdapter implements TargetAdapter {
 
   supportedPromptForms(): string[] { return ['commands', 'agent', 'skill'] }
   defaultPromptForm(): string { return 'commands' }
+
+  async scanResources(opts: { scope: 'global' | 'local'; projectDir?: string }): Promise<PlatformResource[]> {
+    const resources: PlatformResource[] = []
+    const paths = this.paths(opts)
+    const { readdir, readFile } = await import('node:fs/promises')
+    const { existsSync } = await import('node:fs')
+
+    // 1. 扫描 skills/
+    if (existsSync(paths.skillDir)) {
+      const entries = await readdir(paths.skillDir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue
+        const skillMd = join(paths.skillDir, entry.name, 'SKILL.md')
+        const exists = existsSync(skillMd)
+        let description = ''
+        if (exists) {
+          try {
+            const content = await readFile(skillMd, 'utf-8')
+            const fm = this._parseFrontmatter(content)
+            description = fm.description || ''
+          } catch { /* ignore */ }
+        }
+        resources.push({
+          kind: 'skill',
+          name: entry.name,
+          description,
+          path: `.claude/skills/${entry.name}/`,
+          exists,
+        })
+      }
+    }
+
+    // 2. 扫描 commands/
+    if (paths.promptsDir && existsSync(paths.promptsDir)) {
+      const entries = await readdir(paths.promptsDir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+        const cmdPath = join(paths.promptsDir, entry.name)
+        let description = ''
+        try {
+          const content = await readFile(cmdPath, 'utf-8')
+          const fm = this._parseFrontmatter(content)
+          description = fm.description || ''
+        } catch { /* ignore */ }
+        resources.push({
+          kind: 'command',
+          name: entry.name.replace('.md', ''),
+          description,
+          path: `.claude/commands/${entry.name}`,
+          exists: true,
+        })
+      }
+    }
+
+    // 3. 扫描 agents/
+    const agentsDir = join(paths.skillDir, '..', 'agents')
+    if (existsSync(agentsDir)) {
+      const entries = await readdir(agentsDir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+        const agentPath = join(agentsDir, entry.name)
+        let description = ''
+        try {
+          const content = await readFile(agentPath, 'utf-8')
+          const fm = this._parseFrontmatter(content)
+          description = fm.description || ''
+        } catch { /* ignore */ }
+        resources.push({
+          kind: 'agent',
+          name: entry.name.replace('.md', ''),
+          description,
+          path: `.claude/agents/${entry.name}`,
+          exists: true,
+        })
+      }
+    }
+
+    // 4. 扫描 MCP 配置
+    const mcpConfig = await readJsonFile(paths.mcpConfigPath)
+    if (mcpConfig?.mcpServers && typeof mcpConfig.mcpServers === 'object') {
+      for (const [name, config] of Object.entries(mcpConfig.mcpServers as Record<string, unknown>)) {
+        resources.push({
+          kind: 'mcp',
+          name,
+          description: (config as any)?.description || `MCP Server: ${name}`,
+          path: paths.mcpConfigPath.includes('claude.json') ? '~/.claude.json' : '.mcp.json',
+          exists: true,
+        })
+      }
+    }
+
+    return resources
+  }
+
+  /** 简单的 frontmatter 解析 */
+  private _parseFrontmatter(content: string): { description?: string } {
+    if (!content.startsWith('---')) return {}
+    const end = content.indexOf('---', 3)
+    if (end === -1) return {}
+    const fm = content.slice(3, end)
+    const descMatch = fm.match(/^description:\s*(.+)$/m)
+    return { description: descMatch?.[1]?.trim().replace(/^["']|["']$/g, '') }
+  }
 
   async installPreset(
     preset: Preset,
