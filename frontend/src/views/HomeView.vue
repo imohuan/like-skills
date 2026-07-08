@@ -1,7 +1,10 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from "vue"
 import api from "../api"
 import type { IndexEntry } from "../types"
+import EditItemDialog from "../components/EditItemDialog.vue"
+import HomeHeader from "./HomeHeader.vue"
+import ItemDetailOverlay from "./ItemDetailOverlay.vue"
 import SettingsPanel from "./SettingsPanel.vue"
 
 const activeTab = ref<"skills" | "mcp" | "prompts">("skills")
@@ -23,6 +26,7 @@ const sortOptions = ["综合评分", "最新发布", "最多安装", "最多收�
 
 const detail = ref<any>(null)
 const showSettings = ref(false)
+const showCreateDialog = ref(false)
 
 const adapterOptions = [
   { value: "", label: "全部来源" },
@@ -32,12 +36,6 @@ const adapterOptions = [
 ]
 
 const categories = ["全部", "办公效率", "内容创作", "开发编程", "数据分析", "设计多媒体", "AI Agent", "知识管理", "商业运营", "IT 运维与安全"]
-
-const tabItems = [
-  { key: "skills" as const, label: "技能", icon: "code" },
-  { key: "prompts" as const, label: "提示词", icon: "chat" },
-  { key: "mcp" as const, label: "MCP", icon: "cable" },
-]
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return
@@ -91,13 +89,6 @@ function resultKey(r: any) {
   return r.adapter + ":" + r.source
 }
 
-function typeLabel(t: string): string {
-  if (t === "skill") return "技能"
-  if (t === "mcp") return "MCP"
-  if (t === "prompt") return "提示词"
-  return t
-}
-
 const installing = ref<string | null>(null)
 
 async function doInstall(r: any) {
@@ -122,6 +113,23 @@ async function toggleLocalEnabled(item: IndexEntry) {
     await api.removePrompt(item.name)
     prompts.value = prompts.value.filter(p => p.name !== item.name)
   }
+}
+
+const createType = computed(() => {
+  if (activeTab.value === "skills") return "skill"
+  if (activeTab.value === "mcp") return "mcp"
+  return "prompt"
+})
+
+function switchTab(tab: "skills" | "mcp" | "prompts") {
+  activeTab.value = tab
+  showInstalled.value = false
+}
+
+function addCreatedItem(entry: IndexEntry) {
+  if (activeTab.value === "skills") skills.value = [entry, ...skills.value]
+  else if (activeTab.value === "mcp") mcpList.value = [entry, ...mcpList.value]
+  else prompts.value = [entry, ...prompts.value]
 }
 
 function logoChar(name: string) {
@@ -150,49 +158,22 @@ function logoClasses(index: number) {
 
 <template>
   <div class="min-h-dvh flex flex-col bg-[#f7f7f6]">
-    <header class="sticky top-0 z-30 border-b border-[#e9e9e7] bg-white/95 backdrop-blur">
-      <div class="mx-auto flex h-16 max-w-[1560px] items-center justify-between gap-4 px-6">
-        <div class="flex items-center gap-6 min-w-0">
-          <div class="flex items-center gap-2 text-lg font-bold tracking-tight text-[#171717] shrink-0">
-            <span class="text-primary">⚡</span>
-            Like Skills
-          </div>
-          <nav class="flex items-center gap-1 text-sm font-medium text-[#8d8d8a]">
-            <button
-              v-for="tab in tabItems"
-              :key="tab.key"
-              class="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 transition-colors"
-              :class="activeTab === tab.key && !showInstalled ? 'bg-[#3c3c3a] text-white shadow-sm' : 'hover:bg-[#efefed] hover:text-[#171717]'"
-              @click="activeTab = tab.key; showInstalled = false"
-            >
-              <span class="material-symbols-outlined text-base">{{ tab.icon }}</span>
-              {{ tab.label }}
-            </button>
-          </nav>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-2">
-          <AxButton
-            :variant="showInstalled ? 'primary' : 'outline'"
-            size="lg"
-            icon="checklist"
-            @click="showInstalled = !showInstalled"
-          >
-            已安装
-            <span class="rounded-full bg-[#efefed] px-1.5 text-xs text-[#8d8d8a]">{{ localItems.length }}</span>
-          </AxButton>
-          <AxButton variant="outline" size="lg" icon="add" aria-label="添加">{{ activeTab === "skills" ? "添加技能" : activeTab === "mcp" ? "添加 MCP" : "添加提示词" }}</AxButton>
-          <AxButton variant="ghost" size="icon-lg" icon="settings" aria-label="打开设置" @click="showSettings = true" />
-        </div>
-      </div>
-    </header>
+    <HomeHeader
+      :active-tab="activeTab"
+      :show-installed="showInstalled"
+      :installed-count="localItems.length"
+      @update:active-tab="switchTab"
+      @toggle-installed="showInstalled = !showInstalled"
+      @add="showCreateDialog = true"
+      @open-settings="showSettings = true"
+    />
 
     <main class="flex-1 mx-auto w-full max-w-[1560px] px-6 py-8">
       <section class="mb-8">
         <div class="flex items-end gap-3 mb-4">
           <div class="flex-1 max-w-xl">
             <label class="sr-only" for="main-search">搜索技能</label>
-            <AxInput id="main-search" v-model="query" placeholder="搜索技能、MCP、提示词..." size="lg" rounded="xs" @keydown.enter="doSearch">
+            <AxInput id="main-search" v-model="query" placeholder="搜索技能、MCP、提示词..." size="lg" rounded="xs" class="[&_input]:bg-white [&_input]:border [&_input]:border-[#e9e9e7] [&_input]:hover:bg-[#efefed] [&_input]:focus:ring-2 [&_input]:focus:ring-primary/10 [&_input]:focus:border-transparent [&_input]:transition-colors [&_input]:shadow-sm" @keydown.enter="doSearch">
               <template #prefix>
                 <span class="material-symbols-outlined text-[#8d8d8a] text-lg">search</span>
               </template>
@@ -328,44 +309,20 @@ function logoClasses(index: number) {
       </template>
     </AxDialog>
 
-    <div v-if="detail" class="fade-in fixed inset-0 z-50 overflow-y-auto bg-[#f7f7f6]" role="dialog" aria-modal="true">
-      <section class="min-h-dvh bg-[#f7f7f6]">
-        <header class="slide-up sticky top-0 z-10 border-b border-[#e9e9e7] bg-white/95 p-7 backdrop-blur">
-          <AxButton class="!absolute right-6 top-6" variant="ghost" size="icon-lg" icon="close" aria-label="关闭详情" @click="detail = null" />
-          <div class="mx-auto flex max-w-[1380px] gap-4 pr-10">
-            <div class="grid h-12 w-12 place-items-center rounded-full bg-blue-50"><span class="text-lg font-bold text-blue-600">{{ logoChar(detail.name) }}</span></div>
-            <div class="min-w-0">
-              <p class="mb-1 text-sm text-[#8d8d8a]">市场 › {{ typeLabel(detail.type) }} › <span class="text-[#171717]">{{ detail.name }}</span></p>
-              <h2 class="clamp1 text-3xl font-bold tracking-tight text-[#171717]">{{ detail.name }}</h2>
-              <p class="mt-1 text-sm text-[#8d8d8a]">{{ detail.source }}</p>
-            </div>
-          </div>
-          <p class="mx-auto mt-5 max-w-[1380px] text-sm leading-7 text-[#575752]">{{ detail.description }}</p>
-        </header>
-        <div class="slide-up mx-auto grid max-w-[1380px] gap-7 p-7 lg:grid-cols-[1fr_400px]">
-          <div>
-            <nav class="mb-4 flex gap-6 text-sm"><button class="border-b-2 border-[#171717] pb-2 font-medium text-[#171717]">Overview</button><button class="pb-2 text-[#8d8d8a] hover:text-[#171717]">Tools</button></nav>
-            <article class="rounded-2xl border border-[#e9e9e7] bg-white p-6">
-              <h3 class="text-2xl font-bold text-[#171717]">Overview</h3>
-              <h4 class="mt-6 border-b border-[#e9e9e7] pb-2 text-lg font-bold text-[#171717]">它是什么？</h4>
-              <p class="mt-4 text-sm leading-7 text-[#555]">{{ detail.description }}</p>
-            </article>
-          </div>
-          <aside>
-            <AxButton variant="primary" size="lg" block class="mb-5 !rounded-xl" :disabled="installing === resultKey(detail)" @click="doInstall(detail)">{{ installing === resultKey(detail) ? "安装中..." : "安装此技能" }}</AxButton>
-            <div class="rounded-2xl border border-[#e9e9e7] bg-white p-5">
-              <h3 class="mb-4 text-lg font-bold text-[#171717]">信息</h3>
-              <dl class="space-y-3 text-sm">
-                <div class="flex justify-between"><dt class="text-[#8d8d8a]">类型</dt><dd class="text-[#171717]">{{ typeLabel(detail.type) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-[#8d8d8a]">来源</dt><dd class="text-[#171717]">{{ detail.adapter }}</dd></div>
-                <div v-if="detail.version" class="flex justify-between"><dt class="text-[#8d8d8a]">版本</dt><dd class="font-mono text-[#171717]">v{{ detail.version }}</dd></div>
-                <div v-if="detail.installs != null" class="flex justify-between"><dt class="text-[#8d8d8a]">安装量</dt><dd class="text-[#171717]">{{ detail.installs }}</dd></div>
-              </dl>
-            </div>
-          </aside>
-        </div>
-      </section>
-    </div>
+    <EditItemDialog
+      v-model="showCreateDialog"
+      :type="createType"
+      mode="create"
+      @saved="addCreatedItem"
+    />
+
+    <ItemDetailOverlay
+      v-if="detail"
+      :item="detail"
+      :installing-key="installing"
+      @close="detail = null"
+      @install="doInstall"
+    />
   </div>
 </template>
 

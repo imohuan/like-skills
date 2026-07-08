@@ -148,16 +148,18 @@ async function doInstall() {
     <div class="flex flex-1 min-h-0">
       <!-- Left tabs -->
       <nav class="flex flex-col gap-1 w-44 shrink-0 border-r border-[#e9e9e7] p-3 overflow-y-auto">
-        <button
+        <AxButton
           v-for="tab in settingTabs"
           :key="tab.key"
-          class="shrink-0 flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors"
-          :class="settingsTab === tab.key ? 'bg-[#3c3c3a] text-white' : 'text-[#8d8d8a] hover:bg-[#efefed] hover:text-[#171717]'"
+          :variant="settingsTab === tab.key ? 'primary' : 'ghost'"
+          size="lg"
+          :icon="tab.icon"
+          block
+          class="!justify-start"
           @click="settingsTab = tab.key"
         >
-          <span class="material-symbols-outlined text-lg">{{ tab.icon }}</span>
           {{ tab.label }}
-        </button>
+        </AxButton>
       </nav>
 
       <!-- Right content -->
@@ -202,9 +204,9 @@ async function doInstall() {
             <div class="space-y-4">
               <div class="flex items-center justify-between">
                 <div><p class="font-medium text-[#171717]">默认安装范围</p><p class="text-sm text-[#8d8d8a]">安装 Preset 时的默认 scope</p></div>
-                <div class="flex gap-1 bg-[#efefed] rounded-lg p-1">
-                  <button @click="defaultScope = 'global'" :class="['px-3 py-1 rounded-md text-sm transition', defaultScope === 'global' ? 'bg-white text-[#171717] font-semibold shadow-sm' : 'text-[#8d8d8a]']">全局</button>
-                  <button @click="defaultScope = 'local'" :class="['px-3 py-1 rounded-md text-sm transition', defaultScope === 'local' ? 'bg-white text-[#171717] font-semibold shadow-sm' : 'text-[#8d8d8a]']">项目</button>
+                <div class="flex gap-1">
+                  <AxButton :variant="defaultScope === 'global' ? 'primary' : 'outline'" size="lg" @click="defaultScope = 'global'">全局</AxButton>
+                  <AxButton :variant="defaultScope === 'local' ? 'primary' : 'outline'" size="lg" @click="defaultScope = 'local'">项目</AxButton>
                 </div>
               </div>
               <div class="flex items-center justify-between">
@@ -303,23 +305,31 @@ async function doInstall() {
               <div><label class="block text-sm font-medium text-[#171717] mb-1">选择预设</label><AxSelect v-model="selectedPreset" :options="presets" placeholder="选择预设..." size="lg" /></div>
               <div>
                 <label class="block text-sm font-medium text-[#171717] mb-1">安装范围</label>
-                <div class="flex gap-1 bg-[#efefed] rounded-lg p-1">
-                  <button @click="scope = 'global'" :class="['px-3 py-1 rounded-md text-sm transition', scope === 'global' ? 'bg-white text-[#171717] font-semibold shadow-sm' : 'text-[#8d8d8a]']">全局</button>
-                  <button @click="scope = 'local'" :class="['px-3 py-1 rounded-md text-sm transition', scope === 'local' ? 'bg-white text-[#171717] font-semibold shadow-sm' : 'text-[#8d8d8a]']">项目</button>
+                <div class="flex gap-1">
+                  <AxButton :variant="scope === 'global' ? 'primary' : 'outline'" size="lg" @click="scope = 'global'">全局</AxButton>
+                  <AxButton :variant="scope === 'local' ? 'primary' : 'outline'" size="lg" @click="scope = 'local'">项目</AxButton>
                 </div>
               </div>
             </div>
             <div class="mt-4">
               <label class="block text-sm font-medium text-[#171717] mb-2">目标平台</label>
               <div class="flex flex-wrap gap-2">
-                <button v-for="p in platforms.filter(x => x.installed)" :key="p.name" @click="togglePlatform(p.name)" :class="['rounded-lg border px-3 py-1.5 text-sm transition', selectedPlatforms.includes(p.name) ? 'bg-[#3c3c3a] text-white border-[#3c3c3a]' : 'border-[#e9e9e7] bg-white hover:bg-[#efefed]']">{{ p.label }}</button>
+                <AxButton
+                  v-for="p in platforms.filter(x => x.installed)"
+                  :key="p.name"
+                  :variant="selectedPlatforms.includes(p.name) ? 'primary' : 'outline'"
+                  size="lg"
+                  @click="togglePlatform(p.name)"
+                >
+                  {{ p.label }}
+                </AxButton>
               </div>
             </div>
             <div class="flex items-center gap-2 mt-4">
               <AxSwitch v-model="backup" size="sm" />
               <span class="text-sm text-[#171717]">安装前备份当前配置</span>
             </div>
-            <AxButton variant="primary" size="lg" block class="mt-4 !rounded-xl" :disabled="!selectedPreset || !selectedPlatforms.length || installing" @click="doInstall">{{ installing ? "安装中..." : "安装到 " + selectedPlatforms.length + " 个平台" }}</AxButton>
+            <AxButton variant="primary" size="lg" block class="mt-4" :disabled="!selectedPreset || !selectedPlatforms.length || installing" @click="doInstall">{{ installing ? "安装中..." : "安装到 " + selectedPlatforms.length + " 个平台" }}</AxButton>
           </div>
         </section>
 
