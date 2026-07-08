@@ -1,9 +1,9 @@
-﻿// ============================================================
+// ============================================================
 // API 层 — 通过 fetch() 调用后端 Fastify 接口
 // 开发时 Vite 代理 /api → localhost:3121
 // ============================================================
 
-import type { IndexEntry, IndexFile, SourceEntry, Preset, InstallReport, PlatformInfo, RepoInfo } from './types'
+import type { SearchResult, IndexEntry, IndexFile, SourceEntry, Preset, InstallReport, PlatformInfo, RepoInfo } from './types'
 
 // ---- helpers ----
 
@@ -33,6 +33,20 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 async function del<T>(path: string): Promise<T> {
   const res = await fetch(path, { method: 'DELETE' })
   if (!res.ok) throw new Error(`DELETE ${path} ${res.status}`)
+  return res.json()
+}
+
+async function patch<T>(path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method: 'PATCH' }
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  const res = await fetch(path, init)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error((err as any).error || `PATCH ${path} ${res.status}`)
+  }
   return res.json()
 }
 
@@ -119,6 +133,15 @@ export const api = {
   async removeMcp(name: string): Promise<void> {
     await del(`/api/mcp/${name}`)
   },
+  async toggleSkillEnabled(name: string, enabled: boolean): Promise<void> {
+    await patch(`/api/skills/${name}`, { enabled })
+  },
+  async togglePromptEnabled(name: string, enabled: boolean): Promise<void> {
+    await patch(`/api/prompts/${name}`, { enabled })
+  },
+  async toggleMcpEnabled(name: string, enabled: boolean): Promise<void> {
+    await patch(`/api/mcp/${name}`, { enabled })
+  },
 
   // Sources
   async getSources(): Promise<SourceEntry[]> {
@@ -150,6 +173,11 @@ export const api = {
     return post<PlatformInfo[]>('/api/platforms/detect')
   },
 
+  // 扫描平台资源
+  async scanPlatform(platform: string, scope: string = 'global', projectDir?: string): Promise<{ platform: string; scope: string; resources: Array<{ kind: string; name: string; description: string; path: string; exists: boolean }> }> {
+    return post('/api/platforms/scan', { platform, scope, projectDir })
+  },
+
   // Install / Export
   async installPreset(presetId: string, platforms: string[], scope: 'global' | 'local', projectDir?: string, backup?: boolean): Promise<InstallReport[]> {
     return post<InstallReport[]>('/api/install', { presetId, platforms, scope, projectDir, backup })
@@ -164,13 +192,17 @@ export const api = {
   },
 
   // Search / Market
-  async searchMarket(query: string, adapter?: string): Promise<IndexEntry[]> {
+  async searchMarket(query: string, adapter?: string): Promise<SearchResult[]> {
     const params = new URLSearchParams({ q: query })
     if (adapter) params.set('adapter', adapter)
-    return get<IndexEntry[]>(`/api/market/search?${params}`)
+    return get<SearchResult[]>(`/api/market/search?${params}`)
   },
   async installFromMarket(adapter: string, id: string): Promise<IndexEntry> {
     return post<IndexEntry>('/api/market/install', { adapter, id })
+  },
+  async getMarketDetail(adapter: string, source: string, name: string): Promise<any> {
+    const params = new URLSearchParams({ adapter, source, name })
+    return get(`/api/market/detail?${params}`)
   },
 
   // Import (drag & drop)
