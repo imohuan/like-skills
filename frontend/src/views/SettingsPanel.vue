@@ -162,7 +162,7 @@ async function doInstall() {
 </script>
 
 <template>
-  <div class="flex flex-col h-[85vh] md:h-[70vh]" style="max-height: 70vh;">
+  <div class="flex flex-col h-[85vh] md:h-[90vh]" style="max-height: 90vh;">
     <!-- Header -->
     <div class="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-[#e9e9e7] shrink-0">
       <h2 class="text-xl font-bold text-[#171717]">设置中心</h2>
@@ -469,7 +469,7 @@ async function doInstall() {
     </template>
   </AxDialog>
 
-  <AxDialog :model-value="scanPlatform !== null" max-width="max-w-4xl" body-class="!p-3"
+  <AxDialog :model-value="scanPlatform !== null" no-header max-width="max-w-4xl" body-class="!p-0"
     @update:model-value="(v: boolean) => { if (!v) scanPlatform = null }">
     <template #default>
       <PlatformScanDialog v-if="scanPlatform" :platform="scanPlatform" :platform-label="scanPlatformLabel"
