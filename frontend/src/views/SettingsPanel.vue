@@ -2,6 +2,7 @@
 import { ref, onMounted } from "vue"
 import api from "../api"
 import type { RepoInfo, SourceEntry, PlatformInfo } from "../types"
+import PlatformScanDialog from "./PlatformScanDialog.vue"
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -127,6 +128,30 @@ function togglePlatform(name: string) {
   else selectedPlatforms.value.push(name)
 }
 
+
+// ---- 发布 ----
+const publishing = ref<string | null>(null)
+const showPublishDialog = ref(false)
+const publishMessage = ref("")
+const publishRepoId = ref("")
+
+const scanPlatform = ref<string | null>(null)
+const scanPlatformLabel = ref("")
+
+async function publishRepo(repoId: string) {
+  if (!publishMessage.value.trim()) return
+  publishing.value = repoId
+  try {
+    const result = await api.publish(publishMessage.value)
+    showPublishDialog.value = false
+    publishMessage.value = ""
+    // 刷新仓库状态
+    const updated = await api.listRepos()
+    repos.value = updated
+  } catch {}
+  publishing.value = null
+}
+
 async function doInstall() {
   if (!selectedPreset.value || !selectedPlatforms.value.length) return
   installing.value = true
@@ -137,9 +162,9 @@ async function doInstall() {
 </script>
 
 <template>
-  <div class="flex flex-col h-full" style="height: 70vh; max-height: 70vh;">
+  <div class="flex flex-col h-[85vh] md:h-[70vh]" style="max-height: 70vh;">
     <!-- Header -->
-    <div class="flex items-center justify-between px-6 py-4 border-b border-[#e9e9e7] shrink-0">
+    <div class="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-[#e9e9e7] shrink-0">
       <h2 class="text-xl font-bold text-[#171717]">设置中心</h2>
       <AxButton variant="ghost" size="icon-lg" icon="close" aria-label="关闭" @click="emit('close')" />
     </div>
@@ -147,7 +172,7 @@ async function doInstall() {
     <!-- Body: left tabs + right content -->
     <div class="flex flex-1 min-h-0">
       <!-- Left tabs -->
-      <nav class="flex flex-col gap-1 w-44 shrink-0 border-r border-[#e9e9e7] p-3 overflow-y-auto">
+      <nav class="flex flex-col gap-1 w-36 md:w-44 shrink-0 border-r border-[#e9e9e7] p-2 md:p-3 overflow-y-auto">
         <AxButton
           v-for="tab in settingTabs"
           :key="tab.key"
@@ -163,7 +188,7 @@ async function doInstall() {
       </nav>
 
       <!-- Right content -->
-      <div class="flex-1 overflow-y-auto p-5 thin-scroll">
+      <div class="flex-1 overflow-y-auto p-4 md:p-5 thin-scroll">
         <!-- ===== 通用 / 仓库 ===== -->
         <section v-if="settingsTab === 'general'" class="space-y-5">
           <!-- 仓库管理 -->
@@ -181,16 +206,19 @@ async function doInstall() {
                     <p class="font-semibold text-[#171717]">{{ r.name }}</p>
                     <span v-if="r.active" class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700 shrink-0">当前</span>
                   </div>
-                  <p v-if="r.url" class="text-xs text-[#8d8d8a] truncate mb-1">Git: {{ r.url }}</p>
-                  <button type="button" class="text-xs text-[#8d8d8a] hover:text-[#171717] text-left block truncate" :title="r.localPath" @click="openRepoFolder(r.id)">本地: {{ r.localPath }}</button>
+                  <p v-if="r.url" class="text-xs text-[#8d8d8a] truncate mb-1 max-w-full block" :title="r.url">Git: {{ r.url }}</p>
+                  <button type="button" class="text-xs text-[#8d8d8a] hover:text-[#171717] text-left block truncate max-w-full" :title="r.localPath" @click="openRepoFolder(r.id)">本地: {{ r.localPath }}</button>
                   <div class="flex items-center gap-3 mt-2 text-[11px] text-[#8d8d8a]">
                     <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">call_split</span>{{ r.branch }}</span>
                     <span>{{ r.commitCount }} commits</span>
                     <span v-if="r.hasRemote" :class="r.ahead > 0 ? 'text-amber-600' : 'text-emerald-600'">{{ r.ahead > 0 ? r.ahead + ' 未推送' : '已同步' }}</span>
                     <span :class="r.isClean ? 'text-emerald-600' : 'text-amber-600'">{{ r.isClean ? '干净' : '有改动' }}</span>
+                    <AxButton v-if="!r.isClean" variant="outline" size="sm" icon="publish" :disabled="publishing === r.id" @click="showPublishDialog = true; publishRepoId = r.id">
+                      <span v-if="publishing === r.id" class="material-symbols-outlined animate-spin text-sm mr-1">progress_activity</span>
+                      {{ publishing === r.id ? '发布中...' : '发布' }}</AxButton>
                   </div>
                 </div>
-                <div class="flex gap-1 shrink-0">
+                <div class="flex gap-1 shrink-0 self-start">
                   <AxButton v-if="!r.active" variant="outline" size="lg" @click="switchRepo(r.id)">切换</AxButton>
                   <AxButton v-if="repos.length > 1" variant="ghost" size="icon-lg" icon="delete" @click="removeRepo(r.id)" />
                 </div>
@@ -229,7 +257,8 @@ async function doInstall() {
                   <AxInput v-model="newRepo.url" placeholder="如 https://github.com/user/my-skills" size="lg" />
                 </div>
               </div>
-            </template>
+
+</template>
             <template #footer="{ close }">
               <AxButton variant="outline" size="lg" @click="close">取消</AxButton>
               <AxButton variant="primary" size="lg" :disabled="!newRepo.name || !newRepo.url || addingRepo" @click="addRepo()">{{ addingRepo ? "添加中..." : "添加" }}</AxButton>
@@ -248,8 +277,8 @@ async function doInstall() {
             <div v-for="src in sources" :key="src.id" class="flex items-start gap-3 rounded-2xl border border-[#e9e9e7] bg-[#f8f8f7] p-4">
               <span class="material-symbols-outlined text-2xl mt-0.5 text-[#8d8d8a]">cloud</span>
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2"><h4 class="font-bold text-[#171717]">{{ src.name }}</h4><span class="rounded bg-white px-2 py-0.5 font-mono text-[11px] text-[#8d8d8a]">{{ src.adapter }}</span></div>
-                <p class="truncate text-xs text-[#8d8d8a]">{{ src.url }}</p>
+                <div class="flex items-center gap-2"><h4 class="font-bold text-[#171717]">{{ src.name }}</h4><span class="rounded bg-[#efefed] px-2 py-0.5 font-mono text-[11px] text-[#575752]">{{ src.adapter }}</span></div>
+                <p class="text-xs text-[#8d8d8a] truncate max-w-full block">{{ src.url }}</p>
                 <div class="mt-1 flex gap-1"><span v-for="tag in src.tags" :key="tag" class="rounded-full bg-white px-2 py-0.5 text-[11px] text-[#8d8d8a]">{{ tag }}</span></div>
                 <p class="mt-2 text-[11px] text-[#8d8d8a]">添加于 {{ new Date(src.addedAt).toLocaleDateString("zh-CN") }}</p>
               </div>
@@ -283,7 +312,7 @@ async function doInstall() {
           </div>
 
           <!-- 平台卡片 -->
-          <div class="grid gap-3 md:grid-cols-2">
+          <div class="grid gap-3 grid-cols-1 md:grid-cols-2">
             <div v-for="p in platforms" :key="p.name" class="rounded-2xl border border-[#e9e9e7] bg-[#f8f8f7] p-4">
               <div class="flex items-start gap-3">
                 <span class="material-symbols-outlined text-2xl mt-0.5" :class="p.installed ? 'text-emerald-600' : 'text-[#8d8d8a]'">devices</span>
@@ -295,13 +324,23 @@ async function doInstall() {
                 <span class="rounded-full px-2 py-1 text-xs" :class="p.installed ? 'bg-emerald-50 text-emerald-700' : 'bg-[#efefed] text-[#8d8d8a]'">{{ p.installed ? "已安装" : "未检测到" }}</span>
               </div>
               <div class="mt-3 flex flex-wrap gap-1"><span v-for="f in p.supportedPromptForms" :key="f" class="rounded-md bg-white px-2 py-1 font-mono text-[11px] text-[#8d8d8a]">{{ f }}</span></div>
+              <div class="mt-3 flex items-center justify-end">
+                <AxButton
+                  variant="ghost"
+                  size="sm"
+                  icon="radar"
+                  @click="scanPlatform = p.name; scanPlatformLabel = p.label"
+                >
+                  扫描资源
+                </AxButton>
+              </div>
             </div>
           </div>
 
           <!-- 安装预设 -->
           <div class="rounded-2xl border border-[#e9e9e7] bg-[#f8f8f7] p-4">
             <h3 class="mb-4 text-lg font-bold text-[#171717]">安装预设</h3>
-            <div class="grid gap-3 md:grid-cols-2">
+            <div class="grid gap-3 grid-cols-1 md:grid-cols-2">
               <div><label class="block text-sm font-medium text-[#171717] mb-1">选择预设</label><AxSelect v-model="selectedPreset" :options="presets" placeholder="选择预设..." size="lg" /></div>
               <div>
                 <label class="block text-sm font-medium text-[#171717] mb-1">安装范围</label>
@@ -346,6 +385,42 @@ async function doInstall() {
       </div>
     </div>
   </div>
+
+
+      <!-- 发布 Dialog -->
+      <AxDialog v-model="showPublishDialog" title="发布到 GitHub" icon="publish" max-width="max-w-sm">
+        <template #default="{ close, setFocusableRef }">
+          <div class="space-y-3">
+            <div>
+              <label class="block text-sm font-semibold text-[#171717] mb-1">提交信息</label>
+              <AxInput v-model="publishMessage" placeholder="描述此次发布的改动..." size="lg" :ref="setFocusableRef" />
+            </div>
+          </div>
+        </template>
+        <template #footer="{ close }">
+          <AxButton variant="outline" size="lg" @click="close">取消</AxButton>
+          <AxButton variant="primary" size="lg" icon="publish" :disabled="!publishMessage.trim() || !!publishing" @click="publishRepo(publishRepoId)">
+            <span v-if="publishing" class="material-symbols-outlined animate-spin text-sm mr-1">progress_activity</span>
+            {{ publishing ? '发布中...' : '确认发布' }}</AxButton>
+        </template>
+      </AxDialog>
+
+    <AxDialog
+      v-model="!!scanPlatform"
+      no-header
+      max-width="max-w-2xl"
+      body-class="!p-0 !space-y-0"
+      @close="scanPlatform = null"
+    >
+      <template #default>
+        <PlatformScanDialog
+          v-if="scanPlatform"
+          :platform="scanPlatform"
+          :platform-label="scanPlatformLabel"
+          @close="scanPlatform = null"
+        />
+      </template>
+    </AxDialog>
 </template>
 
 <style scoped>
