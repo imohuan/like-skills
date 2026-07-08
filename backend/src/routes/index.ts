@@ -80,88 +80,102 @@ function repoRoutes(app: FastifyInstance) {
       } catch { /* skip failed platforms */ }
     }
 
-    // 合并同名 skill：跨平台对比 SKILL.md 内容
-    const skillMap = new Map<string, any[]>()
-    const nonSkills: any[] = []
+    // 按 (kind, name) 分组
+    const kindMap = new Map<string, Map<string, any[]>>()
     for (const item of allResources) {
-      if (item.resource.kind === 'skill') {
-        if (!skillMap.has(item.resource.name)) skillMap.set(item.resource.name, [])
-        skillMap.get(item.resource.name)!.push(item)
-      } else {
-        nonSkills.push(item)
-      }
+      const kind = item.resource.kind || 'unknown'
+      const name = item.resource.name
+      if (!kindMap.has(kind)) kindMap.set(kind, new Map())
+      const nameMap = kindMap.get(kind)!
+      if (!nameMap.has(name)) nameMap.set(name, [])
+      nameMap.get(name)!.push(item)
     }
 
-    // 对每个同名 skill，读 SKILL.md 内容做版本去重
+    // 对 skill/agent/command 做同名版本合并（对比文件内容）
+    const mergeableKinds = new Set(['skill', 'agent', 'command'])
     const { readFile } = await import('node:fs/promises')
     const { existsSync } = await import('node:fs')
-    const mergedSkills: any[] = []
 
-    for (const [name, items] of skillMap) {
-      if (items.length === 1) {
-        mergedSkills.push(items[0])
-        continue
-      }
+    const mergedByKind: Record<string, any[]> = {}
 
-      // 多平台同名 skill — 读 SKILL.md 对比
-      const versions: Array<{ platform: string; platformLabel: string; resource: any; contentHash: string; content: string }> = []
-      for (const item of items) {
-        const paths = getTargetAdapter(item.platform)?.paths({ scope: scope as 'global' | 'local' })
-        if (!paths) continue
-        const skillMd = join(paths.skillDir, name, 'SKILL.md')
-        if (!existsSync(skillMd)) {
-          versions.push({ ...item, contentHash: 'missing', content: '' })
+    for (const [kind, nameMap] of kindMap) {
+      const kindResults: any[] = []
+
+      for (const [name, items] of nameMap) {
+        if (items.length === 1) {
+          kindResults.push(items[0])
           continue
         }
-        try {
-          const content = await readFile(skillMd, 'utf-8')
-          const { createHash } = await import('node:crypto')
-          const hash = createHash('sha256').update(content).digest('hex')
-          versions.push({ ...item, contentHash: hash, content })
-        } catch {
-          versions.push({ ...item, contentHash: 'error', content: '' })
+
+        // 多平台同名 — 需要对比内容
+        if (mergeableKinds.has(kind)) {
+          const versions: Array<{ platform: string; platformLabel: string; resource: any; contentHash: string }> = []
+          for (const item of items) {
+            const paths = getTargetAdapter(item.platform)?.paths({ scope: scope as 'global' | 'local' })
+            if (!paths) { versions.push({ ...item, contentHash: 'unknown' }); continue }
+
+            let filePath = ''
+            if (kind === 'skill') filePath = join(paths.skillDir, name, 'SKILL.md')
+            else if (kind === 'agent') filePath = join(paths.skillDir, '..', 'agents', name + '.md')
+            else if (kind === 'command') filePath = join(paths.promptsDir || join(paths.skillDir, '..', 'commands'), name + '.md')
+
+            if (!filePath || !existsSync(filePath)) { versions.push({ ...item, contentHash: 'missing' }); continue }
+            try {
+              const content = await readFile(filePath, 'utf-8')
+              const { createHash } = await import('node:crypto')
+              const hash = createHash('sha256').update(content).digest('hex')
+              versions.push({ ...item, contentHash: hash })
+            } catch { versions.push({ ...item, contentHash: 'error' }) }
+          }
+
+          // contentHash 去重
+          const seenHashes = new Set<string>()
+          const uniqueVersions = versions.filter(v => {
+            if (v.contentHash === 'missing' || v.contentHash === 'error' || v.contentHash === 'unknown') return true
+            if (seenHashes.has(v.contentHash)) return false
+            seenHashes.add(v.contentHash)
+            return true
+          })
+
+          const primary = uniqueVersions[0]
+          kindResults.push({
+            ...primary,
+            resource: {
+              ...primary.resource,
+              versions: uniqueVersions.map(v => ({
+                platform: v.platform,
+                platformLabel: v.platformLabel,
+                contentHash: v.contentHash,
+                description: v.resource.description,
+                path: v.resource.path,
+              })),
+              versionCount: uniqueVersions.length,
+              hasMultipleVersions: uniqueVersions.length > 1,
+            },
+          })
+        } else {
+          // 不对比内容的 kind（mcp、rule、hook），直接去重保留第一个
+          kindResults.push(items[0])
         }
       }
 
-      // 按 contentHash 去重 — 相同 hash 只保留一个
-      const seenHashes = new Set<string>()
-      const uniqueVersions: typeof versions = []
-      for (const v of versions) {
-        if (v.contentHash === 'missing' || v.contentHash === 'error') {
-          uniqueVersions.push(v)
-          continue
-        }
-        if (!seenHashes.has(v.contentHash)) {
-          seenHashes.add(v.contentHash)
-          uniqueVersions.push(v)
-        }
-      }
-
-      // 取第一个版本的 resource 作为主条目，附加 versions 信息
-      const primary = uniqueVersions[0]
-      mergedSkills.push({
-        ...primary,
-        resource: {
-          ...primary.resource,
-          versions: uniqueVersions.map(v => ({
-            platform: v.platform,
-            platformLabel: v.platformLabel,
-            contentHash: v.contentHash,
-            description: v.resource.description,
-            path: v.resource.path,
-          })),
-          versionCount: uniqueVersions.length,
-          hasMultipleVersions: uniqueVersions.length > 1,
-        },
-      })
+      mergedByKind[kind] = kindResults
     }
 
+    // 统计多版本数量
+    let multiVersionCount = 0
+    for (const items of Object.values(mergedByKind)) {
+      for (const item of items) {
+        if (item.resource?.hasMultipleVersions) multiVersionCount++
+      }
+    }
+
+    const total = Object.values(mergedByKind).reduce((s, items) => s + items.length, 0)
     return {
       scope,
-      platforms: adapters.filter(a => { try { return a.detect != null } catch { return false } }).length,
-      skills: mergedSkills,
-      other: nonSkills,
-      total: mergedSkills.length + nonSkills.length,
+      mergedByKind,
+      multiVersionCount,
+      total,
     }
   })
 
