@@ -149,8 +149,39 @@ class ClaudeCodeAdapter implements TargetAdapter {
     const end = content.indexOf('---', 3)
     if (end === -1) return {}
     const fm = content.slice(3, end)
-    const descMatch = fm.match(/^description:\s*(.+)$/m)
-    return { description: descMatch?.[1]?.trim().replace(/^["']|["']$/g, '') }
+    const lines = fm.split('\n')
+    let description = ''
+    let inDesc = false
+    let descBuffer = ''
+    for (const line of lines) {
+      if (inDesc) {
+        if (line.trim() === '' || (!line.startsWith('  ') && line.includes(':'))) {
+          // end of multi-line description
+          description = descBuffer.trim()
+          inDesc = false
+          descBuffer = ''
+          // fall through to check if this line starts a new key
+          if (line.trim() === '') continue
+        } else {
+          descBuffer += (descBuffer ? '\n' : '') + line.trim()
+          continue
+        }
+      }
+      const colonIdx = line.indexOf(':')
+      if (colonIdx === -1) continue
+      const key = line.slice(0, colonIdx).trim()
+      let value = line.slice(colonIdx + 1).trim()
+      if (key === 'description') {
+        if (value === '|' || value === '>' || value === '|-') {
+          inDesc = true
+          descBuffer = ''
+        } else {
+          description = value.replace(/^["']|["']$/g, '')
+        }
+      }
+    }
+    if (inDesc && descBuffer) description = descBuffer.trim()
+    return { description }
   }
 
   async installPreset(
