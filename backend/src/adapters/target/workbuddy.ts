@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { TargetAdapter, InstallReport, PlatformResource } from './base.js'
-import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup } from './base.js'
+import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup, scanSkillDir, scanMcpJson } from './base.js'
 import type { Preset } from '../../core/presets.js'
 import { backupPlatformConfig, scanSkillBackupItems } from '../../core/presets.js'
 import type { IndexEntry } from '../../core/indexer.js'
@@ -39,7 +39,13 @@ class WorkBuddyAdapter implements TargetAdapter {
   defaultPromptForm(): string { return 'skill' }
 
   async scanResources(_opts: { scope: 'global' | 'local'; projectDir?: string }): Promise<PlatformResource[]> {
-    return []
+    const paths = this.paths()
+    const resources: PlatformResource[] = []
+
+    resources.push(...(await scanSkillDir(paths.skillDir, '.workbuddy/skills')))
+    resources.push(...(await scanMcpJson(paths.mcpConfigPath, '~/.workbuddy/mcp.json')))
+
+    return resources
   }
 
   async installPreset(

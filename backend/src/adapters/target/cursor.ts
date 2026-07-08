@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { TargetAdapter, InstallReport, PlatformResource } from './base.js'
-import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup } from './base.js'
+import { registerTargetAdapter, rollback, installSkillTo, readJsonFile, writeJsonFile, mergeMcpConfig, withFileBackup, scanSkillDir, scanMdDir, scanMcpJson } from './base.js'
 import type { Preset, PresetItem } from '../../core/presets.js'
 import { backupPlatformConfig, scanSkillBackupItems } from '../../core/presets.js'
 import type { IndexEntry } from '../../core/indexer.js'
@@ -46,7 +46,19 @@ class CursorAdapter implements TargetAdapter {
   defaultPromptForm(): string { return 'rules' }
 
   async scanResources(_opts: { scope: 'global' | 'local'; projectDir?: string }): Promise<PlatformResource[]> {
-    return []
+    const paths = this.paths(_opts)
+    const resources: PlatformResource[] = []
+
+    resources.push(...(await scanSkillDir(paths.skillDir, '.cursor/skills')))
+
+    // rules (.mdc files)
+    if (paths.promptsDir) {
+      resources.push(...(await scanMdDir(paths.promptsDir, 'rule', '.cursor/rules')))
+    }
+
+    resources.push(...(await scanMcpJson(paths.mcpConfigPath, '~/.cursor/mcp.json')))
+
+    return resources
   }
 
   async installPreset(

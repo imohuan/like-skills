@@ -309,6 +309,7 @@ async function doInstall() {
           <div class="flex items-center justify-between">
             <div><h3 class="text-lg font-bold text-[#171717]">平台功能</h3><p class="text-sm text-[#8d8d8a]">检测、导出、安装预设到目标平台</p></div>
             <AxButton variant="outline" size="lg" icon="radar" :disabled="detecting" @click="detectPlatforms">{{ detecting ? "检测中..." : "重新检测" }}</AxButton>
+            <AxButton variant="outline" size="lg" icon="travel_explore" @click="scanPlatform = '__all__'; scanPlatformLabel = '全部平台'">扫描全部</AxButton>
           </div>
 
           <!-- 平台卡片 -->

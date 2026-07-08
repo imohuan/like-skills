@@ -15,7 +15,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile, appendFile } from 'node:fs/promises'
 import * as TOML from 'smol-toml'
 import type { TargetAdapter, InstallReport, PlatformResource } from './base.js'
-import { registerTargetAdapter, rollback, installSkillTo, withFileBackup } from './base.js'
+import { registerTargetAdapter, rollback, installSkillTo, withFileBackup, scanSkillDir } from './base.js'
 import type { Preset } from '../../core/presets.js'
 import { backupPlatformConfig, scanSkillBackupItems } from '../../core/presets.js'
 import type { IndexEntry } from '../../core/indexer.js'
@@ -51,7 +51,32 @@ class CodexAdapter implements TargetAdapter {
   defaultPromptForm(): string { return 'agents-md' }
 
   async scanResources(_opts: { scope: 'global' | 'local'; projectDir?: string }): Promise<PlatformResource[]> {
-    return []
+    const paths = this.paths(_opts)
+    const resources: PlatformResource[] = []
+
+    resources.push(...(await scanSkillDir(paths.skillDir, '.agents/skills')))
+
+    // Codex MCP 是 TOML 格式，单独处理
+    const { existsSync } = await import('node:fs')
+    const { readFile } = await import('node:fs/promises')
+    if (existsSync(paths.mcpConfigPath)) {
+      try {
+        const content = await readFile(paths.mcpConfigPath, 'utf-8')
+        const config = TOML.parse(content) as Record<string, unknown>
+        const servers = (config.mcp_servers || {}) as Record<string, unknown>
+        for (const [name, srv] of Object.entries(servers)) {
+          resources.push({
+            kind: 'mcp',
+            name,
+            description: (srv as any)?.description || `MCP Server: ${name}`,
+            path: '~/.codex/config.toml',
+            exists: true,
+          })
+        }
+      } catch { /* ignore */ }
+    }
+
+    return resources
   }
 
   async installPreset(

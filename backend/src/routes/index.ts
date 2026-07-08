@@ -63,6 +63,108 @@ function repoRoutes(app: FastifyInstance) {
     return { repos }
   })
 
+  // 全平台扫描 + 同名 skill 版本合并
+  app.post<{ Body: { scope?: string } }>('/api/platforms/scan-all', async (req, reply) => {
+    const { scope = 'global' } = req.body
+    const adapters = listTargetAdapters()
+    const allResources: Array<{ platform: string; platformLabel: string; resource: any }> = []
+
+    for (const adapter of adapters) {
+      try {
+        const detected = await adapter.detect()
+        if (!detected.installed) continue
+        const resources = await adapter.scanResources({ scope: scope as 'global' | 'local' })
+        for (const r of resources) {
+          allResources.push({ platform: adapter.name, platformLabel: adapter.label, resource: r })
+        }
+      } catch { /* skip failed platforms */ }
+    }
+
+    // 合并同名 skill：跨平台对比 SKILL.md 内容
+    const skillMap = new Map<string, any[]>()
+    const nonSkills: any[] = []
+    for (const item of allResources) {
+      if (item.resource.kind === 'skill') {
+        if (!skillMap.has(item.resource.name)) skillMap.set(item.resource.name, [])
+        skillMap.get(item.resource.name)!.push(item)
+      } else {
+        nonSkills.push(item)
+      }
+    }
+
+    // 对每个同名 skill，读 SKILL.md 内容做版本去重
+    const { readFile } = await import('node:fs/promises')
+    const { existsSync } = await import('node:fs')
+    const mergedSkills: any[] = []
+
+    for (const [name, items] of skillMap) {
+      if (items.length === 1) {
+        mergedSkills.push(items[0])
+        continue
+      }
+
+      // 多平台同名 skill — 读 SKILL.md 对比
+      const versions: Array<{ platform: string; platformLabel: string; resource: any; contentHash: string; content: string }> = []
+      for (const item of items) {
+        const paths = getTargetAdapter(item.platform)?.paths({ scope: scope as 'global' | 'local' })
+        if (!paths) continue
+        const skillMd = join(paths.skillDir, name, 'SKILL.md')
+        if (!existsSync(skillMd)) {
+          versions.push({ ...item, contentHash: 'missing', content: '' })
+          continue
+        }
+        try {
+          const content = await readFile(skillMd, 'utf-8')
+          const { createHash } = await import('node:crypto')
+          const hash = createHash('sha256').update(content).digest('hex')
+          versions.push({ ...item, contentHash: hash, content })
+        } catch {
+          versions.push({ ...item, contentHash: 'error', content: '' })
+        }
+      }
+
+      // 按 contentHash 去重 — 相同 hash 只保留一个
+      const seenHashes = new Set<string>()
+      const uniqueVersions: typeof versions = []
+      for (const v of versions) {
+        if (v.contentHash === 'missing' || v.contentHash === 'error') {
+          uniqueVersions.push(v)
+          continue
+        }
+        if (!seenHashes.has(v.contentHash)) {
+          seenHashes.add(v.contentHash)
+          uniqueVersions.push(v)
+        }
+      }
+
+      // 取第一个版本的 resource 作为主条目，附加 versions 信息
+      const primary = uniqueVersions[0]
+      mergedSkills.push({
+        ...primary,
+        resource: {
+          ...primary.resource,
+          versions: uniqueVersions.map(v => ({
+            platform: v.platform,
+            platformLabel: v.platformLabel,
+            contentHash: v.contentHash,
+            description: v.resource.description,
+            path: v.resource.path,
+          })),
+          versionCount: uniqueVersions.length,
+          hasMultipleVersions: uniqueVersions.length > 1,
+        },
+      })
+    }
+
+    return {
+      scope,
+      platforms: adapters.filter(a => { try { return a.detect != null } catch { return false } }).length,
+      skills: mergedSkills,
+      other: nonSkills,
+      total: mergedSkills.length + nonSkills.length,
+    }
+  })
+
   app.get('/api/repos/active', async () => {
     const repo = await getActiveRepo()
     if (!repo) return { error: 'No active repo' }

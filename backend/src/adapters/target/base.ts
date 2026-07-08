@@ -215,3 +215,127 @@ export function getTargetAdapter(name: string): TargetAdapter | undefined {
 export function listTargetAdapters(): TargetAdapter[] {
   return Array.from(targetRegistry.values())
 }
+
+/** 公共 frontmatter 解析 — 提取 description */
+export function parseFrontmatterDescription(content: string): string {
+  if (!content.startsWith('---')) return ''
+  const end = content.indexOf('---', 3)
+  if (end === -1) return ''
+  const fm = content.slice(3, end)
+  const lines = fm.split('\n')
+  let description = ''
+  let inDesc = false
+  let descBuffer = ''
+  for (const line of lines) {
+    if (inDesc) {
+      if (line.trim() === '' || (!line.startsWith('  ') && !line.startsWith('\t') && line.includes(':'))) {
+        description = descBuffer.trim()
+        inDesc = false
+        descBuffer = ''
+        if (line.trim() === '') continue
+      } else {
+        descBuffer += (descBuffer ? '\n' : '') + line.trim()
+        continue
+      }
+    }
+    const colonIdx = line.indexOf(':')
+    if (colonIdx === -1) continue
+    const key = line.slice(0, colonIdx).trim()
+    let value = line.slice(colonIdx + 1).trim()
+    if (key === 'description') {
+      if (value === '|' || value === '>' || value === '|-') {
+        inDesc = true
+        descBuffer = ''
+      } else {
+        description = value.replace(/^["']|["']$/g, '')
+      }
+    }
+  }
+  if (inDesc && descBuffer) description = descBuffer.trim()
+  return description
+}
+
+/** 扫描 skills 目录（通用） */
+export async function scanSkillDir(
+  skillDir: string,
+  pathPrefix: string,
+): Promise<PlatformResource[]> {
+  const resources: PlatformResource[] = []
+  const { readdir, readFile } = await import('node:fs/promises')
+  const { existsSync } = await import('node:fs')
+  if (!existsSync(skillDir)) return resources
+  const entries = await readdir(skillDir, { withFileTypes: true })
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const skillMd = join(skillDir, entry.name, 'SKILL.md')
+    const exists = existsSync(skillMd)
+    let description = ''
+    if (exists) {
+      try {
+        const content = await readFile(skillMd, 'utf-8')
+        description = parseFrontmatterDescription(content)
+      } catch { /* ignore */ }
+    }
+    resources.push({
+      kind: 'skill',
+      name: entry.name,
+      description,
+      path: `${pathPrefix}/${entry.name}/`,
+      exists,
+    })
+  }
+  return resources
+}
+
+/** 扫描 .md 文件目录（通用） */
+export async function scanMdDir(
+  dir: string,
+  kind: string,
+  pathPrefix: string,
+): Promise<PlatformResource[]> {
+  const resources: PlatformResource[] = []
+  const { readdir, readFile } = await import('node:fs/promises')
+  const { existsSync } = await import('node:fs')
+  if (!existsSync(dir)) return resources
+  const entries = await readdir(dir, { withFileTypes: true })
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+    const filePath = join(dir, entry.name)
+    let description = ''
+    try {
+      const content = await readFile(filePath, 'utf-8')
+      description = parseFrontmatterDescription(content)
+    } catch { /* ignore */ }
+    resources.push({
+      kind,
+      name: entry.name.replace('.md', ''),
+      description,
+      path: `${pathPrefix}/${entry.name}`,
+      exists: true,
+    })
+  }
+  return resources
+}
+
+/** 扫描 JSON MCP 配置 */
+export async function scanMcpJson(
+  mcpConfigPath: string,
+  pathLabel: string,
+): Promise<PlatformResource[]> {
+  const resources: PlatformResource[] = []
+  try {
+    const mcpConfig = await readJsonFile(mcpConfigPath)
+    if (mcpConfig?.mcpServers && typeof mcpConfig.mcpServers === 'object') {
+      for (const [name, config] of Object.entries(mcpConfig.mcpServers as Record<string, unknown>)) {
+        resources.push({
+          kind: 'mcp',
+          name,
+          description: (config as any)?.description || `MCP Server: ${name}`,
+          path: pathLabel,
+          exists: true,
+        })
+      }
+    }
+  } catch { /* ignore */ }
+  return resources
+}

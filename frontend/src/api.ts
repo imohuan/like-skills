@@ -178,6 +178,11 @@ export const api = {
     return post('/api/platforms/scan', { platform, scope, projectDir })
   },
 
+  // 全平台扫描 + 版本合并
+  async scanAllPlatforms(scope: string = 'global'): Promise<any> {
+    return post('/api/platforms/scan-all', { scope })
+  },
+
   // Install / Export
   async installPreset(presetId: string, platforms: string[], scope: 'global' | 'local', projectDir?: string, backup?: boolean): Promise<InstallReport[]> {
     return post<InstallReport[]>('/api/install', { presetId, platforms, scope, projectDir, backup })
