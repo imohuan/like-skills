@@ -1,0 +1,45 @@
+{
+  "name": "like-skills",
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "bin": {
+    "like-skills": "./bin/server.mjs"
+  },
+  "files": [
+    "bin/",
+    "backend/dist/",
+    "frontend/dist/",
+    "README.md"
+  ],
+  "workspaces": [
+    "backend",
+    "frontend",
+    "utils"
+  ],
+  "scripts": {
+    "dev:backend": "pnpm --filter like-skills-backend dev",
+    "dev:frontend": "pnpm --filter like-skills-frontend dev",
+    "build": "pnpm --filter like-skills-backend build && pnpm --filter like-skills-frontend build",
+    "start": "node ./bin/server.mjs start",
+    "stop": "node ./bin/server.mjs stop",
+    "serve": "node ./bin/server.mjs serve",
+    "pack:dry": "npm pack --dry-run",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "commander": "^15.0.0",
+    "cors": "^2.8.5",
+    "express": "^4.21.0",
+    "smol-toml": "^1.4.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild", "vue-demi"]
+  }
+}

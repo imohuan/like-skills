@@ -1,0 +1,8 @@
+node_modules/
+utils/dist/
+test-repo/
+*.log
+.like-skills/
+.tmp-data/
+.like-skills-dev
+.codegraph

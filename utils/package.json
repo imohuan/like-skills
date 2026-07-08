@@ -1,0 +1,20 @@
+{
+  "name": "like-skills-utils",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "like-skills 核心功能模块（搜索/发现/安装/索引/git）",
+  "scripts": {
+    "cli": "tsx src/cli.ts",
+    "test": "tsx ../tests/run-all.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "simple-git": "^3.27.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

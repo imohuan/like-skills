@@ -1,0 +1,563 @@
+/**
+ * API 路由注册 — RESTful 接口
+ *
+ * Phase 2 用骨架实现（返回 mock 数据）；Phase 3/4 接入核心服务。
+ */
+import type { FastifyInstance } from 'fastify'
+import {
+  readConfig, addRepo, removeRepo, setActiveRepo, getRepos, getActiveRepo,
+  getSettings, updateSettings, getToken,
+} from '../store/config.js'
+import { identify, importItem as importRepoItem } from '../core/importer.js'
+import { readIndex, upsertEntry, removeEntry, rebuildIndex, findEntry } from '../core/indexer.js'
+import { getPresets as readRepoPresets, createPreset, deletePreset, getPreset } from '../core/presets.js'
+import { publish as publishRepo } from '../core/publisher.js'
+import { ensureRepo, getRepoStatus, isOwnRepo, repoPath, prepareRepoConnection } from '../core/repo.js'
+import { getTargetAdapter, listTargetAdapters } from '../adapters/target/base.js'
+import '../adapters/target/claude-code.js'
+import '../adapters/target/cursor.js'
+import '../adapters/target/codex.js'
+import '../adapters/target/workbuddy.js'
+import { getAdapter, listAdapters } from '../adapters/source/base.js'
+import '../adapters/source/vercel-skills.js'
+import '../adapters/source/npm.js'
+import '../adapters/source/workbuddy.js'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { createHash } from 'node:crypto'
+
+
+async function activeRepoId(): Promise<string | null> {
+  const repo = await getActiveRepo()
+  return repo?.id || null
+}
+
+async function repoInfo(repo: Awaited<ReturnType<typeof getRepos>>[number]) {
+  const status = await getRepoStatus(repo.id)
+  return {
+    ...repo,
+    localPath: repoPath(repo.id),
+    isClean: status.isClean,
+    commitCount: status.commitCount,
+    branch: status.branch,
+    hasRemote: status.hasRemote,
+    ahead: status.ahead,
+    behind: status.behind,
+  }
+}
+
+function openFolder(path: string): void {
+  const command = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+  const child = spawn(command, [path], { detached: true, stdio: 'ignore' })
+  child.unref()
+}
+
+// ---- repo 路由 ----
+
+function repoRoutes(app: FastifyInstance) {
+  app.get('/api/repos', async () => {
+    const repos = await Promise.all((await getRepos()).map(repoInfo))
+    return { repos }
+  })
+
+  app.get('/api/repos/active', async () => {
+    const repo = await getActiveRepo()
+    if (!repo) return { error: 'No active repo' }
+    return { repo: await repoInfo(repo) }
+  })
+
+  app.post<{ Body: { id: string; name: string; url: string } }>('/api/repos', async (req) => {
+    const { id, name, url } = req.body
+    const repo = { id: id || `repo-${Date.now()}`, name, url, active: false, addedAt: new Date().toISOString() }
+    await addRepo(repo)
+    await prepareRepoConnection(repo.id, repo.url)
+    await rebuildIndex(repo.id)
+    return { repo: await repoInfo(repo) }
+  })
+
+  app.delete<{ Params: { id: string } }>('/api/repos/:id', async (req) => {
+    await removeRepo(req.params.id)
+    return { success: true }
+  })
+
+  app.post<{ Params: { id: string } }>('/api/repos/:id/switch', async (req) => {
+    const repo = await setActiveRepo(req.params.id)
+    if (!repo) return { error: 'Repo not found' }
+    await prepareRepoConnection(repo.id, repo.url)
+    await rebuildIndex(repo.id)
+    return { repo: await repoInfo(repo) }
+  })
+
+  app.post<{ Params: { id: string } }>('/api/repos/:id/open-folder', async (req, reply) => {
+    const repo = (await getRepos()).find(r => r.id === req.params.id)
+    if (!repo) return reply.status(404).send({ error: 'Repo not found' })
+    openFolder(repoPath(repo.id))
+    return { success: true, path: repoPath(repo.id) }
+  })
+
+  app.get<{ Params: { id: string } }>('/api/repos/:id/ownership', async (req) => {
+    const repo = (await getRepos()).find(r => r.id === req.params.id)
+    if (!repo) return { error: 'Repo not found' }
+    const own = await isOwnRepo(repo.url, await getToken('github'))
+    return { repoId: repo.id, readonly: own === false, own }
+  })
+
+
+}
+
+
+// ---- content helpers ----
+
+async function readEntryContent(repoId: string, entry: any): Promise<string> {
+  const p = join(repoPath(repoId), entry.path)
+  try {
+    return await readFile(p, 'utf-8')
+  } catch {
+    return ''
+  }
+}
+
+async function writeEntryContent(repoId: string, relativePath: string, content: string): Promise<void> {
+  const p = join(repoPath(repoId), relativePath)
+  await mkdir(dirname(p), { recursive: true })
+  await writeFile(p, content, 'utf-8')
+}
+
+function makeMarkdownContent(name: string, description: string, tags: string[], group: string, body: string): string {
+  return '---\nname: ' + name + '\ndescription: ' + description + '\ntags: [' + tags.map(t => "'" + t + "'").join(', ') + ']\ngroup: ' + group + '\n---\n\n' + body + '\n'
+}
+
+function computeContentHash(content: string): string {
+  return 'sha256:' + createHash('sha256').update(content).digest('hex')
+}
+
+function parseTags(raw: string): string[] {
+  return raw.split(',').map(t => t.trim()).filter(Boolean)
+}
+
+// ---- index 路由 (mock) ----
+
+function indexRoutes(app: FastifyInstance) {
+  const mockSkills = [
+    { name: 'frontend-design', description: '前端设计规范', tags: ['frontend'], group: 'design-kit', type: 'skill', path: 'skills/frontend-design/SKILL.md', version: '1.2.0', contentHash: 'sha256:abc' },
+    { name: 'tdd-workflow', description: 'TDD 工作流', tags: ['testing'], group: '', type: 'skill', path: 'skills/tdd-workflow/SKILL.md', version: '1.0.0', contentHash: 'sha256:def' },
+  ]
+  const mockPrompts = [
+    { name: 'code-review', description: '代码审查', tags: ['review'], group: 'dev-kit', type: 'prompt', path: 'prompts/code-review.md', version: '1.0.0', contentHash: 'sha256:aaa' },
+  ]
+  const mockMcp = [
+    { name: 'github-server', description: 'GitHub MCP', tags: ['github'], group: 'dev-kit', type: 'mcp-config', path: 'mcp/configs/github-server.json', version: '1.0.0', contentHash: 'sha256:bbb' },
+  ]
+
+  app.get('/api/index', async () => {
+    const repoId = await activeRepoId()
+    return repoId ? readIndex(repoId) : { version: 1, updatedAt: new Date().toISOString(), skills: [], prompts: [], mcp: [] }
+  })
+
+  app.get('/api/skills', async () => {
+    const repoId = await activeRepoId()
+    return repoId ? (await readIndex(repoId)).skills : []
+  })
+  app.get('/api/prompts', async () => {
+    const repoId = await activeRepoId()
+    return repoId ? (await readIndex(repoId)).prompts : []
+  })
+  app.get('/api/mcp', async () => {
+    const repoId = await activeRepoId()
+    return repoId ? (await readIndex(repoId)).mcp : []
+  })
+
+  app.post('/api/skills', async (req) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return { error: 'No active repo' }
+    await upsertEntry(repoId, req.body as any)
+    return req.body
+  })
+  app.delete<{ Params: { name: string } }>('/api/skills/:name', async (req) => {
+    const repoId = await activeRepoId()
+    if (repoId) await removeEntry(repoId, 'skill', req.params.name)
+    return { success: true, removed: req.params.name }
+  })
+  app.delete<{ Params: { name: string } }>('/api/prompts/:name', async (req) => {
+    const repoId = await activeRepoId()
+    if (repoId) await removeEntry(repoId, 'prompt', req.params.name)
+    return { success: true, removed: req.params.name }
+  })
+  app.delete<{ Params: { name: string } }>('/api/mcp/:name', async (req) => {
+    const repoId = await activeRepoId()
+    if (repoId) await removeEntry(repoId, 'mcp', req.params.name)
+    return { success: true, removed: req.params.name }
+  })
+  // 读取内容
+  app.get<{ Params: { name: string } }>('/api/skills/:name/content', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const entry = await findEntry(repoId, 'skill', req.params.name)
+    if (!entry) return reply.status(404).send({ error: 'Not found' })
+    const content = await readEntryContent(repoId, entry)
+    return { content, entry }
+  })
+  app.get<{ Params: { name: string } }>('/api/prompts/:name/content', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const entry = await findEntry(repoId, 'prompt', req.params.name)
+    if (!entry) return reply.status(404).send({ error: 'Not found' })
+    const content = await readEntryContent(repoId, entry)
+    return { content, entry }
+  })
+  app.get<{ Params: { name: string } }>('/api/mcp/:name/content', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const entry = await findEntry(repoId, 'mcp', req.params.name)
+    if (!entry) return reply.status(404).send({ error: 'Not found' })
+    const content = await readEntryContent(repoId, entry)
+    return { content, entry }
+  })
+
+  // 写入内容（编辑）
+  app.post<{ Params: { name: string }, Body: { content?: string; name?: string; description?: string; tags?: string; group?: string } }>('/api/skills/:name/content', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const entry = await findEntry(repoId, 'skill', req.params.name)
+    if (!entry) return reply.status(404).send({ error: 'Not found' })
+    const body = req.body.content ?? ''
+    const newName = req.body.name || entry.name
+    const newDescription = req.body.description ?? entry.description
+    const newTags = req.body.tags ? parseTags(req.body.tags) : entry.tags
+    const newGroup = req.body.group ?? entry.group
+    const newContent = makeMarkdownContent(newName, newDescription, newTags, newGroup, body)
+    await writeEntryContent(repoId, entry.path, newContent)
+    await upsertEntry(repoId, {
+      ...entry,
+      name: newName,
+      description: newDescription,
+      tags: newTags,
+      group: newGroup,
+      contentHash: computeContentHash(newContent),
+    })
+    return { success: true }
+  })
+  app.post<{ Params: { name: string }, Body: { content?: string; name?: string; description?: string; tags?: string; group?: string } }>('/api/prompts/:name/content', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const entry = await findEntry(repoId, 'prompt', req.params.name)
+    if (!entry) return reply.status(404).send({ error: 'Not found' })
+    const body = req.body.content ?? ''
+    const newName = req.body.name || entry.name
+    const newDescription = req.body.description ?? entry.description
+    const newTags = req.body.tags ? parseTags(req.body.tags) : entry.tags
+    const newGroup = req.body.group ?? entry.group
+    const newContent = makeMarkdownContent(newName, newDescription, newTags, newGroup, body)
+    await writeEntryContent(repoId, entry.path, newContent)
+    await upsertEntry(repoId, {
+      ...entry,
+      name: newName,
+      description: newDescription,
+      tags: newTags,
+      group: newGroup,
+      contentHash: computeContentHash(newContent),
+    })
+    return { success: true }
+  })
+  app.post<{ Params: { name: string }, Body: { content?: string } }>('/api/mcp/:name/content', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const entry = await findEntry(repoId, 'mcp', req.params.name)
+    if (!entry) return reply.status(404).send({ error: 'Not found' })
+    const content = req.body.content ?? ''
+    await writeEntryContent(repoId, entry.path, content)
+    await upsertEntry(repoId, {
+      ...entry,
+      contentHash: computeContentHash(content),
+    })
+    return { success: true }
+  })
+
+  // 新建
+  app.post<{ Body: { name: string; description?: string; tags?: string; group?: string; content?: string } }>('/api/skills/create', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const { name, description = '', tags = '', group = '', content = '' } = req.body
+    if (!name) return reply.status(400).send({ error: 'name is required' })
+    const relativePath = 'skills/' + name + '/SKILL.md'
+    const newContent = makeMarkdownContent(name, description, parseTags(tags), group, content)
+    await writeEntryContent(repoId, relativePath, newContent)
+    const entry = {
+      name, description, tags: parseTags(tags), group, type: 'skill' as const, path: relativePath, version: '0.1.0', contentHash: computeContentHash(newContent),
+    }
+    await upsertEntry(repoId, entry)
+    return { entry }
+  })
+  app.post<{ Body: { name: string; description?: string; tags?: string; group?: string; content?: string } }>('/api/prompts/create', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const { name, description = '', tags = '', group = '', content = '' } = req.body
+    if (!name) return reply.status(400).send({ error: 'name is required' })
+    const relativePath = 'prompts/' + name + '.md'
+    const newContent = makeMarkdownContent(name, description, parseTags(tags), group, content)
+    await writeEntryContent(repoId, relativePath, newContent)
+    const entry = {
+      name, description, tags: parseTags(tags), group, type: 'prompt' as const, path: relativePath, version: '0.1.0', contentHash: computeContentHash(newContent),
+    }
+    await upsertEntry(repoId, entry)
+    return { entry }
+  })
+  app.post<{ Body: { name: string; description?: string; content?: string } }>('/api/mcp/create', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const { name, description = '', content = '{}' } = req.body
+    if (!name) return reply.status(400).send({ error: 'name is required' })
+    const relativePath = 'mcp/configs/' + name + '.json'
+    let parsed: any
+    try {
+      parsed = JSON.parse(content)
+    } catch (e) {
+      return reply.status(400).send({ error: 'Invalid JSON: ' + (e as Error).message })
+    }
+    if (description) parsed.description = description
+    const finalContent = JSON.stringify(parsed, null, 2) + '\\n'
+    await writeEntryContent(repoId, relativePath, finalContent)
+    const entry = {
+      name, description: description || parsed.description || '', tags: [] as string[], group: '', type: 'mcp-config' as const, path: relativePath, version: '0.1.0', contentHash: computeContentHash(finalContent),
+    }
+    await upsertEntry(repoId, entry)
+    return { entry }
+  })
+}
+// ---- import 路由 ----
+
+function importRoutes(app: FastifyInstance) {
+  app.post<{ Body: { sourcePath?: string } }>('/api/import', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    if (!req.body.sourcePath) return reply.status(400).send({ error: 'sourcePath is required' })
+
+    const identified = await identify(req.body.sourcePath)
+    if (!identified) return reply.status(400).send({ error: '无法识别导入内容类型' })
+
+    const result = await importRepoItem(repoId, identified)
+    await upsertEntry(repoId, result.entry)
+    return result
+  })
+}
+// ---- sources 路由 ----
+
+function sourcesRoutes(app: FastifyInstance) {
+  const mockSources = [
+    { id: 'vercel-agent-skills', name: 'Vercel Agent Skills', type: 'skill', adapter: 'vercel-skills', url: 'https://github.com/vercel-labs/agent-skills', installCmd: 'npx skills add vercel-labs/agent-skills', tags: ['official'], addedAt: '2026-07-07T10:00:00+08:00' },
+  ]
+
+  app.get('/api/sources', async () => mockSources)
+  app.post('/api/sources', async (req) => {
+    console.log('[like-skills] POST /api/sources', req.body)
+    return req.body
+  })
+  app.delete<{ Params: { id: string } }>('/api/sources/:id', async (req) => {
+    return { success: true, removed: req.params.id }
+  })
+}
+
+// ---- presets 路由 ----
+
+function presetsRoutes(app: FastifyInstance) {
+  const mockPresets = [{
+    id: 'frontend-kit', name: '前端开发套件', description: '前端项目常用技能+MCP+提示词', tags: ['frontend'], repoId: 'main',
+    items: [
+      { type: 'skill', name: 'frontend-design', version: '1.2.0', contentHash: 'sha256:abc' },
+      { type: 'mcp', name: 'github-server', version: '1.0.0', contentHash: 'sha256:bbb' },
+      { type: 'prompt', name: 'code-review', version: '1.0.0', contentHash: 'sha256:aaa', targetForm: 'commands' },
+    ],
+    source: 'manual', platform: '', scope: '', createdAt: '2026-07-07T17:00:00+08:00', updatedAt: '2026-07-07T17:00:00+08:00',
+  }]
+
+  app.get('/api/presets', async () => {
+    const repoId = await activeRepoId()
+    return repoId ? readRepoPresets(repoId) : []
+  })
+  app.post('/api/presets', async (req) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return { error: 'No active repo' }
+    return createPreset(repoId, req.body as any)
+  })
+  app.delete<{ Params: { id: string } }>('/api/presets/:id', async (req) => {
+    const repoId = await activeRepoId()
+    if (repoId) await deletePreset(repoId, req.params.id)
+    return { success: true, removed: req.params.id }
+  })
+}
+
+// ---- platforms 路由 ----
+
+function platformsRoutes(app: FastifyInstance) {
+  const mockPlatforms = [
+    { name: 'claude-code', label: 'Claude Code', installed: true, path: '~/.claude', supportedPromptForms: ['commands', 'agent', 'skill'], defaultPromptForm: 'commands' },
+    { name: 'cursor', label: 'Cursor', installed: true, path: '~/.cursor', supportedPromptForms: ['rules'], defaultPromptForm: 'rules' },
+    { name: 'codex', label: 'Codex', installed: false, path: '', supportedPromptForms: ['agents-md'], defaultPromptForm: 'agents-md' },
+    { name: 'workbuddy', label: 'WorkBuddy', installed: true, path: '~/.workbuddy', supportedPromptForms: ['skill'], defaultPromptForm: 'skill' },
+  ]
+
+  app.get('/api/platforms', async () => {
+    const detected = await Promise.all(listTargetAdapters().map(async adapter => {
+      const info = await adapter.detect()
+      return {
+        name: adapter.name,
+        label: adapter.label,
+        installed: info.installed,
+        path: info.path || '',
+        supportedPromptForms: adapter.supportedPromptForms(),
+        defaultPromptForm: adapter.defaultPromptForm(),
+      }
+    }))
+    return detected
+  })
+
+  app.post('/api/platforms/detect', async () => {
+    const detected = await Promise.all(listTargetAdapters().map(async adapter => {
+      const info = await adapter.detect()
+      return {
+        name: adapter.name,
+        label: adapter.label,
+        installed: info.installed,
+        path: info.path || '',
+        supportedPromptForms: adapter.supportedPromptForms(),
+        defaultPromptForm: adapter.defaultPromptForm(),
+      }
+    }))
+    return detected
+  })
+
+  // install / export
+  app.post<{ Body: { presetId: string; platforms: string[]; scope: 'global' | 'local'; projectDir?: string; backup?: boolean } }>('/api/install', async (req) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return []
+
+    const preset = await getPreset(repoId, req.body.presetId)
+    if (!preset) return []
+
+    const index = await readIndex(repoId)
+    const entries = new Map<string, any>()
+    for (const entry of [...index.skills, ...index.prompts, ...index.mcp]) {
+      entries.set(`${entry.type}:${entry.name}`, entry)
+      if (entry.type === 'mcp-config' || entry.type === 'mcp-code') entries.set(`mcp:${entry.name}`, entry)
+    }
+
+    const reports = []
+    for (const platform of req.body.platforms) {
+      const adapter = getTargetAdapter(platform)
+      if (!adapter) {
+        reports.push({ platform, results: [{ item: { type: 'platform', name: platform }, status: 'failed', message: '平台适配器不存在' }] })
+        continue
+      }
+      reports.push(await adapter.installPreset(preset, entries, {
+        scope: req.body.scope,
+        projectDir: req.body.projectDir,
+        backup: req.body.backup ?? true,
+      }))
+    }
+    return reports
+  })
+
+  app.post<{ Body: { platform: string; scope: 'global' | 'local'; projectDir?: string } }>('/api/export', async (req) => {
+    const repoId = await activeRepoId()
+    const adapter = getTargetAdapter(req.body.platform)
+    if (!repoId || !adapter) return { error: 'No active repo or platform adapter' }
+    const result = await adapter.exportPreset({ scope: req.body.scope, projectDir: req.body.projectDir })
+    result.preset.repoId = repoId
+    await createPreset(repoId, result.preset)
+    return result
+  })
+}
+
+// ---- 市场/搜索路由 ----
+
+function marketRoutes(app: FastifyInstance) {
+  app.get<{ Querystring: { q: string; adapter?: string } }>('/api/market/search', async (req) => {
+    const query = req.query.q || ''
+    const adapters = req.query.adapter ? [getAdapter(req.query.adapter)].filter(Boolean) : listAdapters()
+    const results = []
+    for (const adapter of adapters) {
+      results.push(...await adapter!.search(query, { limit: 20 }))
+    }
+    return results
+  })
+
+  app.post<{ Body: { adapter?: string; id?: string; source?: string; name?: string } }>('/api/market/install', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+
+    const source = req.body.source || ''
+    const sourceParts = source.match(/^([^:]+):(.+)$/)
+    const adapterName = req.body.adapter || sourceParts?.[1] || source
+    const id = req.body.id || sourceParts?.[2] || req.body.name
+    if (!adapterName || !id) return reply.status(400).send({ error: 'adapter and id are required' })
+
+    const adapter = getAdapter(adapterName)
+    if (!adapter) return reply.status(404).send({ error: `Source adapter not found: ${adapterName}` })
+
+    const result = await adapter.install(id, { mode: 'local' })
+    if (result.type === 'remote') return result.source
+
+    const dir = repoPath(repoId)
+    for (const file of result.files) {
+      const target = join(dir, file.path)
+      await mkdir(join(target, '..'), { recursive: true })
+      if (file.content !== undefined) await writeFile(target, file.content, 'utf-8')
+    }
+    await upsertEntry(repoId, result.entry)
+    return result.entry
+  })
+}
+
+// ---- settings 路由 ----
+
+function settingsRoutes(app: FastifyInstance) {
+  app.get('/api/settings', async () => {
+    return await getSettings()
+  })
+
+  app.post<{ Body: { defaultScope?: 'global' | 'local'; autoBackup?: boolean } }>('/api/settings', async (req) => {
+    await updateSettings(req.body)
+    return await getSettings()
+  })
+}
+
+// ---- git status ----
+
+function gitRoutes(app: FastifyInstance) {
+  app.get('/api/git/status', async () => {
+    const repoId = await activeRepoId()
+    if (!repoId) return { isClean: true, commitCount: 0, branch: '', hasRemote: false, ahead: 0, behind: 0 }
+    const status = await getRepoStatus(repoId)
+    return {
+      isClean: status.isClean,
+      commitCount: status.commitCount,
+      branch: status.branch,
+      hasRemote: status.hasRemote,
+      ahead: status.ahead,
+      behind: status.behind,
+    }
+  })
+
+  app.post<{ Body: { message: string } }>('/api/publish', async (req) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return { success: false, merged: [], message: 'No active repo' }
+    return publishRepo(repoId, req.body.message)
+  })
+}
+
+// ---- 注册所有路由 ----
+
+export function registerRoutes(app: FastifyInstance) {
+  repoRoutes(app)
+  indexRoutes(app)
+  importRoutes(app)
+  sourcesRoutes(app)
+  presetsRoutes(app)
+  platformsRoutes(app)
+  marketRoutes(app)
+  settingsRoutes(app)
+  gitRoutes(app)
+}

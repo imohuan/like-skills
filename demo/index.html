@@ -1,0 +1,256 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#F7F7F6" />
+  <title>Like Skills</title>
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" />
+  <link rel="preconnect" href="https://unpkg.com" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            page: '#F7F7F6',
+            card: '#FFFFFF',
+            ink: '#171717',
+            sub: '#8D8D8A',
+            line: '#E9E9E7',
+            chip: '#EFEFED'
+          },
+          boxShadow: {
+            soft: '0 8px 30px rgba(15, 15, 15, .035)'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    [v-cloak]{display:none}
+    body{background:#f7f7f6;color:#171717;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    .clamp1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+    .focus-ring:focus-visible{outline:2px solid #171717;outline-offset:2px}
+    .thin-scroll::-webkit-scrollbar{width:8px}.thin-scroll::-webkit-scrollbar-thumb{background:#cfcfcb;border-radius:999px}.thin-scroll::-webkit-scrollbar-track{background:transparent}
+    .fade-in{animation:fadeIn .18s ease-out both}.pop-in{animation:popIn .2s cubic-bezier(.2,.8,.2,1) both}.slide-up{animation:slideUp .22s cubic-bezier(.2,.8,.2,1) both}.card-motion{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease,background-color .18s ease}.card-motion:hover{transform:translateY(-2px)}
+    @keyframes fadeIn{from{opacity:0}to{opacity:1}}@keyframes popIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}@keyframes slideUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+    @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+  </style>
+</head>
+<body class="min-h-dvh overflow-x-hidden antialiased">
+  <svg class="hidden" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.2-4.2M10.8 18.2a7.4 7.4 0 1 1 0-14.8 7.4 7.4 0 0 1 0 14.8Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3 9.2 9.2 3 12l6.2 2.8L12 21l2.8-6.2L21 12l-6.2-2.8L12 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20.1l1.1-1.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7 8a7 7 0 0 0-14 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5M18.7 11A7 7 0 0 0 6.4 7.1M5.3 13A7 7 0 0 0 17.6 16.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h8M16 7h4M4 17h4M12 17h8M12 5v4M8 15v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4-3.9-3.8 5.4-.8L12 4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19 14.5c.1.4.4.7.8.9l.2.1a2 2 0 0 1-2 3.5l-.2-.1a1.8 1.8 0 0 0-2.4.9l-.1.2a2 2 0 0 1-3.6 0l-.1-.2a1.8 1.8 0 0 0-2.4-.9L9 19a2 2 0 0 1-2-3.5l.2-.1a1.8 1.8 0 0 0 0-3.2L7 12.1a2 2 0 0 1 2-3.5l.2.1a1.8 1.8 0 0 0 2.4-.9l.1-.2a2 2 0 0 1 3.6 0l.1.2a1.8 1.8 0 0 0 2.4.9l.2-.1a2 2 0 0 1 2 3.5l-.2.1c-.4.2-.7.5-.8.9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <div id="app" v-cloak class="min-h-dvh">
+    <header class="sticky top-0 z-30 border-b border-line/70 bg-page/95 backdrop-blur">
+      <div class="mx-auto flex h-16 max-w-[1560px] items-center justify-between gap-4 px-6">
+        <nav class="flex min-w-0 items-center gap-1 text-sm font-medium text-[#666] sm:gap-2" aria-label="主导航">
+          <button class="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 hover:bg-chip sm:px-2.5"><svg class="h-4 w-4"><use href="#i-user"/></svg>专家</button>
+          <button class="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3C3C3A] px-2.5 text-white shadow-sm sm:px-3"><svg class="h-4 w-4"><use href="#i-spark"/></svg>技能</button>
+          <button class="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 hover:bg-chip sm:px-2.5"><svg class="h-4 w-4"><use href="#i-link"/></svg>连接器</button>
+        </nav>
+        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <form class="hidden sm:block" role="search" @submit.prevent="search">
+            <label for="top-search" class="sr-only">搜索技能</label>
+            <div class="flex h-9 w-64 items-center gap-2 rounded-lg border border-line bg-card px-3 text-sm shadow-sm focus-within:ring-2 focus-within:ring-ink/10">
+              <svg class="h-4 w-4 text-sub"><use href="#i-search"/></svg>
+              <input id="top-search" v-model="query" name="q" autocomplete="off" class="min-w-0 flex-1 bg-transparent outline-none placeholder:text-sub" placeholder="搜索技能" />
+            </div>
+          </form>
+          <button class="focus-ring hidden h-9 items-center gap-2 rounded-lg border border-line bg-card px-3 text-sm font-medium shadow-sm transition hover:bg-chip md:inline-flex" @click="installedOnly=!installedOnly"><svg class="h-4 w-4"><use href="#i-check"/></svg>我安装的 <span class="rounded-full bg-chip px-1.5 text-xs text-sub">22</span></button>
+          <button aria-label="添加技能" class="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-card px-2.5 text-sm font-medium shadow-sm transition hover:bg-chip sm:px-3"><svg class="h-4 w-4"><use href="#i-plus"/></svg><span class="hidden sm:inline">添加技能</span></button>
+          <button type="button" aria-label="打开设置" class="focus-ring -mr-1 inline-grid h-9 w-9 place-items-center text-[#555] transition hover:text-ink" @click="settingsOpen=true"><svg class="h-5 w-5"><use href="#i-settings"/></svg></button>
+        </div>
+      </div>
+      <form class="border-t border-line/60 px-4 py-3 sm:hidden" role="search" @submit.prevent="search">
+        <label for="mobile-search" class="sr-only">搜索技能</label>
+        <div class="flex h-9 items-center gap-2 rounded-lg border border-line bg-card px-3 text-sm">
+          <svg class="h-4 w-4 text-sub"><use href="#i-search"/></svg>
+          <input id="mobile-search" v-model="query" name="mq" autocomplete="off" class="min-w-0 flex-1 bg-transparent outline-none placeholder:text-sub" placeholder="搜索技能" />
+        </div>
+      </form>
+    </header>
+
+    <main class="mx-auto max-w-[1560px] px-6 py-8">
+      <section class="mb-9">
+        <div class="mb-4 flex items-center justify-between gap-4">
+          <h1 class="text-2xl font-bold tracking-tight">精选技能</h1>
+          <button class="focus-ring inline-flex items-center gap-1.5 text-sm text-sub hover:text-ink" @click="reshuffle"><svg class="h-4 w-4"><use href="#i-refresh"/></svg>换一换</button>
+        </div>
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <article v-for="item in featured" :key="item.id" class="group relative h-[124px] rounded-2xl border border-line bg-card p-5 shadow-soft card-motion hover:border-[#D7D7D3] hover:shadow-[0_10px_34px_rgba(15,15,15,.055)]">
+            <button class="focus-ring absolute inset-0 rounded-2xl" :aria-label="`查看 ${item.title} 详情`" @click="open(item)"></button>
+            <div v-if="item.badge" class="absolute -top-px left-0 rounded-br-xl rounded-tl-2xl bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{{item.badge}}</div>
+            <div class="flex h-full items-center gap-4">
+              <div class="grid h-9 w-9 shrink-0 place-items-center rounded-full" :class="item.logoBg"><span class="text-base font-bold" :class="item.logoColor">{{item.logo}}</span></div>
+              <div class="min-w-0 flex-1 pt-1">
+                <h2 class="clamp1 text-[15px] font-bold">{{item.title}}</h2>
+                <p class="clamp2 mt-3 text-xs leading-5 text-sub">{{item.desc}}</p>
+              </div>
+              <button aria-label="占位添加" class="focus-ring relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#F4F4F3] text-ink transition hover:bg-[#EDEDEB]" @click.stop><svg class="h-4 w-4"><use href="#i-plus"/></svg></button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
+          <div class="flex items-baseline gap-5">
+            <button class="text-xl font-bold text-sub hover:text-ink">推荐</button>
+            <h2 class="text-xl font-bold">SkillHub</h2>
+            <button class="text-xl font-bold text-sub hover:text-ink">套件</button>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-sub">
+            <span class="hidden sm:inline-flex items-center gap-1"><svg class="h-3.5 w-3.5"><use href="#i-link"/></svg> skillhub.cn</span>
+            <button class="focus-ring inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-card px-3 hover:bg-chip"><svg class="h-3.5 w-3.5"><use href="#i-sliders"/></svg>综合评分</button>
+          </div>
+        </div>
+
+        <div class="mb-4 flex gap-2 overflow-x-auto pb-1 text-sm text-sub thin-scroll">
+          <button v-for="cat in categories" :key="cat" class="focus-ring shrink-0 rounded-lg px-4 py-2 transition hover:bg-chip hover:text-ink" :class="activeCat===cat?'bg-chip text-ink':''" @click="activeCat=cat">{{cat}}</button>
+        </div>
+
+        <div v-if="loading" class="fade-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div v-for="n in 12" :key="n" class="h-[126px] animate-pulse rounded-2xl border border-line bg-card p-5">
+            <div class="mb-4 h-8 w-8 rounded-full bg-[#EFEFED]"></div>
+            <div class="mb-3 h-4 w-1/2 rounded bg-[#EFEFED]"></div>
+            <div class="mb-2 h-3 rounded bg-[#EFEFED]"></div>
+            <div class="h-3 w-4/5 rounded bg-[#EFEFED]"></div>
+          </div>
+        </div>
+
+        <div v-else class="fade-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <article v-for="(item,index) in filteredItems" :key="item.id" class="group relative flex h-[126px] flex-col rounded-2xl border border-line bg-card p-5 shadow-soft card-motion hover:border-[#D7D7D3] hover:shadow-[0_10px_34px_rgba(15,15,15,.055)]" :style="{animationDelay:`${Math.min(index,12)*18}ms`}">
+            <button class="focus-ring absolute inset-0 rounded-2xl" :aria-label="`查看 ${item.title} 详情`" @click="open(item)"></button>
+            <div class="flex items-start gap-3">
+              <div class="grid h-8 w-8 shrink-0 place-items-center rounded-full" :class="item.logoBg"><span class="text-sm font-bold" :class="item.logoColor">{{item.logo}}</span></div>
+              <div class="min-w-0 flex-1">
+                <h3 class="clamp1 text-sm font-bold">{{item.title}}</h3>
+                <p class="clamp2 mt-3 text-xs leading-5 text-sub">{{item.desc}}</p>
+              </div>
+              <button aria-label="占位添加" class="focus-ring relative z-10 -mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#F4F4F3] text-ink transition hover:bg-[#EDEDEB]" @click.stop><svg class="h-4 w-4"><use href="#i-plus"/></svg></button>
+            </div>
+            <div class="mt-auto flex items-center gap-3 text-[11px] text-sub">
+              <span class="inline-flex items-center gap-1"><svg class="h-3 w-3"><use href="#i-download"/></svg>{{item.downloads}}</span>
+              <span class="inline-flex items-center gap-1"><svg class="h-3 w-3"><use href="#i-star"/></svg>{{item.stars}}</span>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <div v-if="detail" class="fade-in fixed inset-0 z-50 overflow-y-auto bg-page thin-scroll" role="dialog" aria-modal="true" :aria-label="`${detail.title} 详情`">
+      <section class="min-h-dvh bg-page">
+        <header class="slide-up sticky top-0 z-10 border-b border-line bg-card/95 p-7 backdrop-blur">
+          <button aria-label="关闭详情" class="focus-ring absolute right-6 top-6 grid h-9 w-9 place-items-center rounded-lg text-sub hover:bg-chip hover:text-ink" @click="detail=null"><svg class="h-5 w-5"><use href="#i-x"/></svg></button>
+          <div class="mx-auto flex max-w-[1380px] gap-4 pr-10">
+            <div class="grid h-12 w-12 place-items-center rounded-full" :class="detail.logoBg"><span class="text-lg font-bold" :class="detail.logoColor">{{detail.logo}}</span></div>
+            <div class="min-w-0">
+              <p class="mb-1 text-sm text-sub">Home › {{detail.type}} › <span class="text-ink">{{detail.title}}</span></p>
+              <h2 class="clamp1 text-3xl font-bold tracking-tight">{{detail.title}}</h2>
+              <p class="mt-1 text-sm text-sub">@{{detail.id}}</p>
+            </div>
+          </div>
+          <p class="mx-auto mt-5 max-w-[1380px] text-sm leading-7 text-[#575752]">{{detail.desc}}</p>
+        </header>
+        <div class="slide-up mx-auto grid max-w-[1380px] gap-7 p-7 lg:grid-cols-[1fr_400px]">
+          <div>
+            <nav class="mb-4 flex gap-6 text-sm" aria-label="详情标签页">
+              <button class="border-b-2 border-ink pb-2 font-medium">Overview</button>
+              <button class="pb-2 text-sub hover:text-ink">Tools</button>
+              <button class="pb-2 text-sub hover:text-ink">Comments</button>
+            </nav>
+            <article class="rounded-2xl border border-line bg-card p-6">
+              <h3 class="text-2xl font-bold">Overview</h3>
+              <h4 class="mt-6 border-b border-line pb-2 text-lg font-bold">它是什么？</h4>
+              <p class="mt-4 text-sm leading-7 text-[#555]">{{detail.long}}</p>
+              <h4 class="mt-6 border-b border-line pb-2 text-lg font-bold">推荐场景</h4>
+              <ul class="mt-4 grid gap-3 sm:grid-cols-2">
+                <li v-for="u in detail.useCases" :key="u" class="rounded-xl bg-[#F8F8F7] p-4 text-sm text-[#666]">{{u}}</li>
+              </ul>
+            </article>
+          </div>
+          <aside>
+            <button class="focus-ring mb-5 h-11 w-full rounded-xl bg-[#3C3C3A] text-sm font-bold text-white hover:bg-ink">Try in Playground ↗</button>
+            <div class="rounded-2xl border border-line bg-card p-5">
+              <h3 class="mb-4 text-lg font-bold">Server Config</h3>
+              <pre class="max-h-80 overflow-auto rounded-xl bg-[#242424] p-4 text-xs leading-5 text-[#F7F7F6] thin-scroll"><code>{{detail.config}}</code></pre>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </div>
+
+    <div v-if="settingsOpen" class="fade-in fixed inset-0 z-50 grid place-items-center bg-black/20 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="设置" @click.self="settingsOpen=false">
+      <aside class="pop-in w-full max-w-md rounded-3xl border border-line bg-card p-6 shadow-2xl">
+        <div class="mb-7 flex items-start justify-between gap-4">
+          <div><p class="text-xs font-semibold uppercase tracking-[.2em] text-sub">Catalog</p><h2 class="mt-2 text-2xl font-bold">设置</h2><p class="mt-1 text-sm text-sub">管理平台和数据源。</p></div>
+          <button aria-label="关闭设置" class="focus-ring grid h-9 w-9 place-items-center rounded-lg text-sub hover:bg-chip hover:text-ink" @click="settingsOpen=false"><svg class="h-5 w-5"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="space-y-5 text-sm">
+          <label class="block"><span class="mb-2 block font-medium">平台</span><select v-model="platform" name="platform" autocomplete="off" class="focus-ring h-10 w-full rounded-xl border border-line bg-page px-3"><option>Codex</option><option>Claude Code</option><option>Cursor</option><option>自定义</option></select></label>
+          <label class="block"><span class="mb-2 block font-medium">数据源</span><input v-model="source" name="source" type="url" inputmode="url" autocomplete="off" class="focus-ring h-10 w-full rounded-xl border border-line bg-page px-3" /></label>
+          <label class="block"><span class="mb-2 block font-medium">每页数量</span><input v-model="pageSize" name="pageSize" type="number" inputmode="numeric" class="focus-ring h-10 w-full rounded-xl border border-line bg-page px-3" /></label>
+          <label class="flex cursor-pointer items-center justify-between rounded-xl border border-line bg-page p-3"><span>显示实验能力</span><input v-model="experimental" name="experimental" type="checkbox" class="focus-ring h-4 w-4 accent-ink" /></label>
+        </div>
+        <button class="focus-ring mt-7 h-10 w-full rounded-xl bg-[#3C3C3A] text-sm font-bold text-white hover:bg-ink" @click="settingsOpen=false">保存设置</button>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data(){
+        const config = JSON.stringify({ mcpServers: { demo: { command: 'npx', args: ['-y', '@like-skills/demo'], env: { API_KEY: 'xxx' } } } }, null, 2);
+        const base = [
+          ['腾讯微云','管理腾讯微云网盘文件（列表、上传、下载、删除、分享）','MCP','微','bg-blue-100','text-blue-600','175k','112'],
+          ['腾讯问卷','腾讯问卷操作（创建、修改、逻辑设置、统计）','Skills','腾','bg-cyan-100','text-cyan-700','133k','184'],
+          ['鹅厂辟谣助手','面向腾讯相关传闻的辟谣辅助 Skill，结合内部参考与实时联网核查。','Agent','鹅','bg-orange-100','text-orange-700','95k','351'],
+          ['腾讯地图·地图助手','腾讯位置服务出品的地图助手，一句话激活即可调用腾讯地图全套能力。','MCP','图','bg-sky-100','text-sky-700','38k','68','旅游规划'],
+          ['web-tools-guide','MANDATORY before calling web_search, web_fetch, browser, or opencli.','Skills','W','bg-indigo-100','text-indigo-700','175k','112'],
+          ['腾讯文档 TENCENT DOCS','腾讯文档在线云文档平台，是创建、编辑、管理文档的首选 skill。','Skills','腾','bg-blue-100','text-blue-700','133k','184'],
+          ['ima-skills','支持对笔记、知识库的读取、写入和检索等操作。','Skills','I','bg-yellow-100','text-yellow-700','95k','351'],
+          ['kdocs skill','操作金山文档，核心能力覆盖云端新建、读取、编辑、搜索、分享。','Skills','K','bg-sky-100','text-sky-700','38k','68'],
+          ['文章去AI味工具','去除文本中的 AI 写作痕迹，让文字读起来更像人类写作。','Skills','文','bg-sky-100','text-sky-700','28k','187'],
+          ['ppt-generator-skill','智能 PPT 生成助手，根据主题、行业、风格自动生成演示文稿。','Skills','P','bg-amber-100','text-amber-700','24k','95'],
+          ['Agently Mail','QQ 邮箱团队为 Agent 打造的专属邮箱服务。','Agent','A','bg-violet-100','text-violet-700','22k','28'],
+          ['pptx','Helps users discover and install agent skills from natural language questions.','Skills','P','bg-pink-100','text-pink-700','21k','14'],
+          ['股票价值投资分析系统','A股和港股价值投资分析系统，提供完整的投资分析框架。','Agent','股','bg-purple-100','text-purple-700','18k','101'],
+          ['PDF和图片文字提取','从图片或 PDF 文档中识别并提取文字内容，支持多种格式。','MCP','P','bg-teal-100','text-teal-700','18k','30'],
+          ['AnySearch','Real-time search engine supporting web search, vertical domain search, and URL extraction.','MCP','A','bg-green-100','text-green-700','18k','41'],
+          ['Tencent Cloud Lighthouse','触发条件：用户提及 Lighthouse、轻量应用服务器或云服务器。','MCP','T','bg-orange-100','text-orange-700','18k','11']
+        ];
+        const items = base.map((x,i)=>({id:x[0].toLowerCase().replace(/\s+/g,'-'),title:x[0],desc:x[1],type:x[2],logo:x[3],logoBg:x[4],logoColor:x[5],downloads:x[6],stars:x[7],badge:x[8]||'',long:x[1]+' 适合在 Agent 工作流中作为可复用能力接入，配置简单，输出稳定。',useCases:['快速接入常见工作流。','作为项目里的可复用工具。','给 Agent 补充明确能力。'],config}));
+        return { query:'', loading:false, activeCat:'全部', installedOnly:false, settingsOpen:false, detail:null, platform:'Codex', source:'https://example.com/catalog.json', pageSize:24, experimental:true, categories:['全部','办公效率','内容创作','开发编程','数据分析','设计多媒体','AI Agent','知识管理','商业运营','教育学习','行业专业','IT 运维与安全','生活服务'], items };
+      },
+      computed:{
+        featured(){ return this.items.slice(0,4); },
+        filteredItems(){ const q=this.query.trim().toLowerCase(); return this.items.filter(i => (!q || [i.title,i.desc,i.type].join(' ').toLowerCase().includes(q))); }
+      },
+      methods:{
+        search(){ this.loading=true; setTimeout(()=>this.loading=false,700); },
+        reshuffle(){ this.items.push(this.items.shift()); },
+        open(item){ this.detail=item; }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
+
