@@ -101,7 +101,7 @@ doScan()
 </script>
 
 <template>
-  <div class="flex flex-col h-full bg-white rounded-xl overflow-hidden">
+  <div class="flex flex-col bg-white rounded-xl overflow-hidden" style="height: 80vh;">
     <!-- Header -->
     <div class="flex items-center justify-between p-5 pb-3 shrink-0">
       <div>
