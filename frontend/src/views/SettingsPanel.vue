@@ -406,11 +406,11 @@ async function doInstall() {
       </AxDialog>
 
     <AxDialog
-      v-model="!!scanPlatform"
+      :model-value="scanPlatform !== null"
       no-header
       max-width="max-w-2xl"
       body-class="!p-0 !space-y-0"
-      @close="scanPlatform = null"
+      @update:model-value="(v: boolean) => { if (!v) scanPlatform = null }"
     >
       <template #default>
         <PlatformScanDialog
