@@ -3,7 +3,7 @@
  *
  * 唯一键 = type + name（同类型内唯一，跨类型可重名）
  */
-import { readFile, writeFile, mkdir, readdir, stat, access } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, readdir, stat, access, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -22,6 +22,7 @@ export interface IndexEntry {
   contentHash: string
   origin?: SkillOrigin
   metaPath?: string
+  enabled?: boolean
 }
 
 export interface SkillOrigin {
@@ -128,6 +129,7 @@ export async function upsertEntry(repoId: string, entry: IndexEntry): Promise<In
   if (existingIdx >= 0) {
     list[existingIdx] = entry
   } else {
+    if (entry.enabled === undefined) entry.enabled = true
     list.push(entry)
   }
 
@@ -141,9 +143,42 @@ export async function upsertEntry(repoId: string, entry: IndexEntry): Promise<In
 export async function removeEntry(repoId: string, type: string, name: string): Promise<IndexFile> {
   const index = await readIndex(repoId)
 
-  if (type === 'skill') index.skills = index.skills.filter(s => s.name !== name)
-  else if (type === 'prompt') index.prompts = index.prompts.filter(p => p.name !== name)
-  else index.mcp = index.mcp.filter(m => m.name !== name)
+  let entry: IndexEntry | undefined
+  if (type === 'skill') {
+    entry = index.skills.find(s => s.name === name)
+    index.skills = index.skills.filter(s => s.name !== name)
+  } else if (type === 'prompt') {
+    entry = index.prompts.find(p => p.name === name)
+    index.prompts = index.prompts.filter(p => p.name !== name)
+  } else {
+    entry = index.mcp.find(m => m.name === name)
+    index.mcp = index.mcp.filter(m => m.name !== name)
+  }
+
+  // delete actual files
+  if (entry) {
+    const baseDir = repoPath(repoId)
+    const entryPath = join(baseDir, entry.path)
+    try {
+      const s = await stat(entryPath)
+      if (s.isDirectory()) {
+        await rm(entryPath, { recursive: true, force: true })
+      } else {
+        await rm(entryPath, { force: true })
+      }
+      // also remove parent dir if empty (for skills/<name>/SKILL.md)
+      const parentDir = join(entryPath, '..')
+      try {
+        const parentStat = await stat(parentDir)
+        if (parentStat.isDirectory()) {
+          const remaining = await readdir(parentDir)
+          if (remaining.length === 0) {
+            await rm(parentDir, { recursive: true, force: true })
+          }
+        }
+      } catch { /* parent doesn't exist */ }
+    } catch { /* file already gone */ }
+  }
 
   await writeIndex(repoId, index)
   return index
@@ -198,7 +233,7 @@ export async function rebuildIndex(repoId: string): Promise<IndexFile> {
         const content = await readFile(skillMd, 'utf-8')
         const { name, description, tags, group } = parseFrontmatter(content)
 
-        index.skills.push({
+        index.skills.push({ enabled: true, 
           name: name || entry.name,
           description: description || '',
           tags,
@@ -227,7 +262,7 @@ export async function rebuildIndex(repoId: string): Promise<IndexFile> {
       const content = await readFile(filePath, 'utf-8')
       const { name, description, tags, group } = parseFrontmatter(content)
 
-      index.prompts.push({
+      index.prompts.push({ enabled: true, 
         name: name || file.replace('.md', ''),
         description: description || '',
         tags,
@@ -250,7 +285,7 @@ export async function rebuildIndex(repoId: string): Promise<IndexFile> {
       try {
         const parsed = JSON.parse(content)
         const mcpName = parsed.name || file.replace('.json', '')
-        index.mcp.push({
+        index.mcp.push({ enabled: true, 
           name: mcpName,
           description: parsed.description || '',
           tags: [],
@@ -287,7 +322,7 @@ export async function rebuildIndex(repoId: string): Promise<IndexFile> {
       const hashInput = JSON.stringify({ name: entry.name, files: serverFiles.sort() })
       const contentHash = 'sha256:' + createHash('sha256').update(hashInput).digest('hex')
 
-      index.mcp.push({
+      index.mcp.push({ enabled: true, 
         name: meta.name || entry.name,
         description: meta.description || '',
         tags: [],

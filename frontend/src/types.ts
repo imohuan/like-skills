@@ -13,6 +13,7 @@ export interface IndexEntry {
   contentHash: string
   origin?: SkillOrigin
   metaPath?: string  // mcp-code 专用
+  enabled?: boolean
 }
 
 export interface SkillOrigin {

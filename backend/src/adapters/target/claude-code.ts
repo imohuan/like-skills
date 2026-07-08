@@ -155,13 +155,12 @@ class ClaudeCodeAdapter implements TargetAdapter {
     let descBuffer = ''
     for (const line of lines) {
       if (inDesc) {
-        if (line.trim() === '' || (!line.startsWith('  ') && line.includes(':'))) {
-          // end of multi-line description
+        if (line.trim() === '' || (!line.startsWith('  ') && !line.startsWith('\t') && line.includes(':'))) {
           description = descBuffer.trim()
           inDesc = false
           descBuffer = ''
-          // fall through to check if this line starts a new key
           if (line.trim() === '') continue
+          // fall through to process this line as a new key
         } else {
           descBuffer += (descBuffer ? '\n' : '') + line.trim()
           continue

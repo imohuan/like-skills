@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed } from "vue"
+import { ref, computed, onBeforeUnmount } from "vue"
 import api from "../api"
 
 const props = defineProps<{
@@ -50,7 +50,8 @@ async function doScan() {
   error.value = ""
   scanResult.value = null
   try {
-    scanResult.value = await api.scanPlatform(props.platform, "global")
+    const result = await api.scanPlatform(props.platform, "global")
+    if (!cancelled) scanResult.value = result
   } catch (e: any) {
     error.value = e?.message || "扫描失败"
   }
@@ -58,6 +59,9 @@ async function doScan() {
 }
 
 // 自动扫描
+
+let cancelled = false
+onBeforeUnmount(() => { cancelled = true })
 doScan()
 </script>
 
