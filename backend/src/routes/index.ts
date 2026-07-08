@@ -181,15 +181,42 @@ function indexRoutes(app: FastifyInstance) {
     if (repoId) await removeEntry(repoId, 'skill', req.params.name)
     return { success: true, removed: req.params.name }
   })
+  app.patch<{ Params: { name: string }, Body: { enabled: boolean } }>('/api/skills/:name', async (req) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return { error: 'No active repo' }
+    const entry = await findEntry(repoId, 'skill', req.params.name)
+    if (!entry) return { error: 'Not found' }
+    entry.enabled = req.body.enabled
+    await upsertEntry(repoId, entry)
+    return { success: true }
+  })
   app.delete<{ Params: { name: string } }>('/api/prompts/:name', async (req) => {
     const repoId = await activeRepoId()
     if (repoId) await removeEntry(repoId, 'prompt', req.params.name)
     return { success: true, removed: req.params.name }
   })
+  app.patch<{ Params: { name: string }, Body: { enabled: boolean } }>('/api/prompts/:name', async (req) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return { error: 'No active repo' }
+    const entry = await findEntry(repoId, 'prompt', req.params.name)
+    if (!entry) return { error: 'Not found' }
+    entry.enabled = req.body.enabled
+    await upsertEntry(repoId, entry)
+    return { success: true }
+  })
   app.delete<{ Params: { name: string } }>('/api/mcp/:name', async (req) => {
     const repoId = await activeRepoId()
     if (repoId) await removeEntry(repoId, 'mcp', req.params.name)
     return { success: true, removed: req.params.name }
+  })
+  app.patch<{ Params: { name: string }, Body: { enabled: boolean } }>('/api/mcp/:name', async (req) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return { error: 'No active repo' }
+    const entry = await findEntry(repoId, 'mcp', req.params.name)
+    if (!entry) return { error: 'Not found' }
+    entry.enabled = req.body.enabled
+    await upsertEntry(repoId, entry)
+    return { success: true }
   })
   // 读取内容
   app.get<{ Params: { name: string } }>('/api/skills/:name/content', async (req, reply) => {
@@ -429,6 +456,19 @@ function platformsRoutes(app: FastifyInstance) {
     return detected
   })
 
+  // 平台资源扫描
+  app.post<{ Body: { platform: string; scope?: string; projectDir?: string } }>('/api/platforms/scan', async (req, reply) => {
+    const { platform, scope = 'global', projectDir } = req.body
+    const adapter = getTargetAdapter(platform)
+    if (!adapter) return reply.status(404).send({ error: `Platform "${platform}" not found` })
+    try {
+      const resources = await adapter.scanResources({ scope: scope as 'global' | 'local', projectDir })
+      return { platform, scope, resources }
+    } catch (e: any) {
+      return reply.status(500).send({ error: e?.message || 'Scan failed' })
+    }
+  })
+
   // install / export
   app.post<{ Body: { presetId: string; platforms: string[]; scope: 'global' | 'local'; projectDir?: string; backup?: boolean } }>('/api/install', async (req) => {
     const repoId = await activeRepoId()
@@ -482,6 +522,17 @@ function marketRoutes(app: FastifyInstance) {
       results.push(...await adapter!.search(query, { limit: 20 }))
     }
     return results
+  })
+
+  app.get<{ Querystring: { adapter: string; source: string; name: string } }>('/api/market/detail', async (req, reply) => {
+    const adapterName = req.query.adapter
+    const source = req.query.source
+    const name = req.query.name
+    if (!adapterName || !source || !name) return reply.status(400).send({ error: "adapter, source, name are required" })
+    const adapter = getAdapter(adapterName)
+    if (!adapter) return reply.status(404).send({ error: "Adapter not found: " + adapterName })
+    if (typeof adapter.getDetail !== "function") return reply.status(404).send({ error: "Detail not supported for " + adapterName })
+    return adapter.getDetail(source, name)
   })
 
   app.post<{ Body: { adapter?: string; id?: string; source?: string; name?: string } }>('/api/market/install', async (req, reply) => {
