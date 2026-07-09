@@ -117,6 +117,7 @@ const mcpCallArgsText = computed({
     try { mcpCallArgs.value = JSON.parse(val) } catch { /* ignore parse errors */ }
   }
 })
+
 const mcpCallLoading = ref(false)
 const mcpCallResult = ref<any>(null)
 const mcpCallError = ref("")
@@ -384,7 +385,7 @@ const headerDescription = computed(() => {
                 <div v-for="tool in mcpToolsData.tools" :key="tool.name"
                   class="flex items-center justify-between gap-3 rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] px-4 py-2.5">
                   <span class="text-sm font-medium text-[#171717] break-words">{{ tool.name }}</span>
-                  <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" @click="openMcpCall(tool)">执行</AxButton>
+                  <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" icon="play_arrow" @click="openMcpCall(tool)">执行</AxButton>
                 </div>
               </div>
 
@@ -397,7 +398,7 @@ const headerDescription = computed(() => {
                       <h4 class="text-sm font-bold text-[#171717] break-words">{{ tool.name }}</h4>
                       <p v-if="tool.description" class="mt-1 text-xs leading-5 text-[#555] line-clamp-3 break-words">{{ tool.description }}</p>
                     </div>
-                    <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" @click="openMcpCall(tool)">执行</AxButton>
+                    <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" icon="play_arrow" @click="openMcpCall(tool)">执行</AxButton>
                   </div>
                 </div>
               </div>
@@ -410,12 +411,14 @@ const headerDescription = computed(() => {
                     <div class="min-w-0 flex-1">
                       <h4 class="text-sm font-bold text-[#171717] break-words">{{ tool.name }}</h4>
                       <p v-if="tool.description" class="mt-1 text-xs leading-5 text-[#555] line-clamp-3 break-words">{{ tool.description }}</p>
-                      <div v-if="tool.inputSchema && tool.inputSchema.properties" class="mt-2 flex flex-wrap gap-1">
-                        <span v-for="(_prop, pkey) in tool.inputSchema.properties" :key="pkey"
-                          class="inline-flex items-center gap-1 rounded bg-[#f0f0ee] px-1.5 py-0.5 text-[10px] text-[#8d8d8a]">{{ pkey }}</span>
+                      <div v-if="tool.inputSchema && tool.inputSchema.properties" class="mt-2 space-y-1.5">
+                        <div v-for="(prop, pkey) in tool.inputSchema.properties" :key="pkey" class="flex items-baseline gap-2">
+                          <span class="inline-flex items-center gap-1 rounded bg-[#f0f0ee] px-1.5 py-0.5 text-[10px] text-[#8d8d8a] shrink-0">{{ pkey }}</span>
+                          <span v-if="prop.description" class="text-[10px] leading-4 text-[#8d8d8a] break-words line-clamp-2">{{ prop.description }}</span>
+                        </div>
                       </div>
                     </div>
-                    <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" @click="openMcpCall(tool)">执行</AxButton>
+                    <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" icon="play_arrow" @click="openMcpCall(tool)">执行</AxButton>
                   </div>
                 </div>
               </div>
@@ -443,28 +446,52 @@ const headerDescription = computed(() => {
           </article>
 
           <!-- MCP 工具执行弹框 -->
-          <AxDialog v-model="showMcpCallDialog" :title="'执行: ' + (mcpCallTool ? mcpCallTool.name : '')" max-width="max-w-2xl">
-            <div class="space-y-4">
-              <div v-if="mcpCallTool && mcpCallTool.inputSchema && mcpCallTool.inputSchema.properties">
-                <p class="text-xs text-[#8d8d8a] mb-3">参数（JSON 格式，可直接编辑）：</p>
-                <textarea
-                  v-model="mcpCallArgsText"
-                  class="w-full min-h-[120px] rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] p-3 font-mono text-xs text-[#171717] focus:outline-none focus:border-[#171717] resize-y"
-                  placeholder='{"key": "value"}'
-                ></textarea>
+          <AxDialog v-model="showMcpCallDialog" :title="'执行: ' + (mcpCallTool ? mcpCallTool.name : '')" max-width="max-w-xl">
+            <template v-if="mcpCallTool && mcpCallTool.inputSchema && mcpCallTool.inputSchema.properties">
+              <div class="space-y-4">
+                <p class="text-[10px] text-secondary uppercase tracking-wider">参数</p>
+                <div v-for="(prop, pkey) in mcpCallTool.inputSchema.properties" :key="pkey" class="space-y-1.5">
+                  <!-- label + description 占一行 -->
+                  <div>
+                    <p class="text-xs font-semibold text-[#171717]">{{ pkey }}</p>
+                    <p v-if="prop.description" class="text-[10px] text-[#8d8d8a] mt-0.5 line-clamp-2">{{ prop.description }}</p>
+                  </div>
+                  <!-- 控件独占一行 -->
+                  <div>
+                    <template v-if="prop.type === 'boolean'">
+                      <label class="inline-flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" :checked="mcpCallArgs[pkey] === 'true'" @change="mcpCallArgs[pkey] = ($event.target as HTMLInputElement).checked ? 'true' : 'false'" class="rounded" />
+                        <span class="text-xs text-[#555]">{{ mcpCallArgs[pkey] === 'true' ? 'true' : 'false' }}</span>
+                      </label>
+                    </template>
+                    <template v-else-if="prop.enum && Array.isArray(prop.enum)">
+                      <select v-model="mcpCallArgs[pkey]" class="w-full rounded-lg border border-[#e9e9e7] bg-[#efefed] px-3 py-2 text-xs text-[#171717] focus:outline-none focus:ring-2 focus:ring-primary/10">
+                        <option v-for="v in prop.enum" :key="v" :value="v">{{ v }}</option>
+                      </select>
+                    </template>
+                    <template v-else>
+                      <textarea
+                        v-model="mcpCallArgs[pkey]"
+                        rows="3"
+                        :placeholder="prop.default !== undefined ? String(prop.default) : ''"
+                        class="w-full rounded-lg border border-[#e9e9e7] bg-[#efefed] px-3 py-2 font-mono text-xs text-[#171717] focus:outline-none focus:ring-2 focus:ring-primary/10 resize-y placeholder:text-[#8d8d8a]"
+                      ></textarea>
+                    </template>
+                  </div>
+                </div>
               </div>
-              <div v-else>
-                <p class="text-sm text-[#8d8d8a]">该工具不需要参数</p>
-              </div>
+            </template>
+            <div v-else>
+              <p class="text-sm text-[#8d8d8a]">该工具不需要参数</p>
+            </div>
 
-              <div v-if="mcpCallError" class="text-sm text-red-500 bg-red-50 rounded-lg p-3">{{ mcpCallError }}</div>
-              <div v-if="mcpCallResult" class="rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] p-3 max-h-60 overflow-auto">
-                <pre class="text-xs font-mono text-[#171717] whitespace-pre-wrap break-all">{{ typeof mcpCallResult.result === 'object' ? JSON.stringify(mcpCallResult.result, null, 2) : mcpCallResult.result }}</pre>
-              </div>
+            <div v-if="mcpCallError" class="mt-4 text-sm text-red-500 bg-red-50 rounded-lg p-3">{{ mcpCallError }}</div>
+            <div v-if="mcpCallResult" class="mt-4 rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] p-3 max-h-60 overflow-auto">
+              <pre class="text-xs font-mono text-[#171717] whitespace-pre-wrap break-all">{{ typeof mcpCallResult.result === 'object' ? JSON.stringify(mcpCallResult.result, null, 2) : mcpCallResult.result }}</pre>
             </div>
             <template #footer>
               <AxButton variant="ghost" size="md" @click="showMcpCallDialog = false">取消</AxButton>
-              <AxButton variant="primary" size="md" :loading="mcpCallLoading" @click="executeMcpTool">执行</AxButton>
+              <AxButton variant="primary" size="md" icon="play_arrow" :loading="mcpCallLoading" @click="executeMcpTool">执行</AxButton>
             </template>
           </AxDialog>
         </div>
