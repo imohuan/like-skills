@@ -29,6 +29,8 @@ const itemType = computed(() => props.item?.type || "skill")
 const isPrompt = computed(() => itemType.value === "prompt")
 const isMcp = computed(() => itemType.value === "mcp" || itemType.value === "mcp-config" || itemType.value === "mcp-code")
 const isMarketItem = computed(() => Boolean(props.item?.adapter && props.item?.source))
+const isSkill = computed(() => itemType.value === "skill")
+const showFilesTab = computed(() => isSkill.value && props.isInstalled)
 
 const currentSuiteIndex = computed(() => {
   if (!isSuite.value || !props.suiteItems) return -1
@@ -82,10 +84,16 @@ watch(
       if (activeTab.value !== "skills" && activeTab.value !== "detail") activeTab.value = "skills"
     } else if (isMcp.value) {
       if (activeTab.value !== "overview" && activeTab.value !== "tools") activeTab.value = "overview"
+    } else if (showFilesTab.value) {
+      activeTab.value = "content"
     } else {
       activeTab.value = "content"
     }
     loadDetail()
+    // 预加载文件列表（即使当前不在文件 tab）
+    if (showFilesTab.value && !isMarketItem.value) {
+      loadSkillFiles()
+    }
   },
   { immediate: true },
 )
@@ -115,6 +123,122 @@ const mcpCallArgsText = computed({
   get: () => JSON.stringify(mcpCallArgs.value, null, 2),
   set: (val: string) => {
     try { mcpCallArgs.value = JSON.parse(val) } catch { /* ignore parse errors */ }
+  }
+})
+
+// ---- 技能文件列表（树形 + 左右分栏） ----
+interface FileNode {
+  name: string
+  path: string
+  size: number
+  ext: string
+  kind: 'file' | 'folder'
+  children?: FileNode[]
+}
+
+const skillFilesLoading = ref(false)
+const skillFileTree = ref<FileNode[]>([])
+const skillFilesError = ref("")
+const selectedFilePath = ref("")
+const selectedFileContent = ref("")
+const selectedFileName = ref("")
+const fileContentLoading = ref(false)
+const expandedFolders = ref<Set<string>>(new Set())
+
+async function loadSkillFiles() {
+  if (!isSkill.value || !props.item) return
+  if (isMarketItem.value) return
+  skillFilesLoading.value = true
+  skillFilesError.value = ""
+  skillFileTree.value = []
+  try {
+    const result = await api.getSkillFiles(props.item.name)
+    skillFileTree.value = (result.files || []) as FileNode[]
+    // 自动选中 SKILL.md 或第一个 .md 文件
+    const flat = flattenTree(skillFileTree.value)
+    const skillMd = flat.find(f => f.name === 'SKILL.md')
+    const firstMd = flat.find(f => f.ext === 'md')
+    const target = skillMd || firstMd || flat[0]
+    if (target) {
+      // 展开目标文件所在的父目录
+      expandToFile(target.path)
+      await selectFile(target)
+    }
+  } catch (e: any) {
+    skillFilesError.value = e?.message || "获取文件列表失败"
+  }
+  skillFilesLoading.value = false
+}
+
+function flattenTree(nodes: FileNode[]): FileNode[] {
+  const result: FileNode[] = []
+  for (const n of nodes) {
+    result.push(n)
+    if (n.children) result.push(...flattenTree(n.children))
+  }
+  return result
+}
+
+function expandToFile(filePath: string) {
+  // expand all parent folders (skip root "skills/name" prefix)
+  const parts = filePath.replace(/\\/g, '/').split('/')
+  // Build paths incrementally, expanding each ancestor
+  let current = ''
+  for (let i = 0; i < parts.length; i++) {
+    current += (current ? '/' : '') + parts[i]
+    expandedFolders.value.add(current)
+  }
+}
+
+async function selectFile(file: FileNode) {
+  selectedFilePath.value = file.path
+  selectedFileName.value = file.name
+  fileContentLoading.value = true
+  selectedFileContent.value = ""
+  try {
+    const result = await api.getSkillFileContent(props.item.name, file.path)
+    selectedFileContent.value = result.content
+  } catch (e: any) {
+    selectedFileContent.value = "读取失败: " + (e?.message || "")
+  }
+  fileContentLoading.value = false
+}
+
+function toggleFolder(folderPath: string) {
+  if (expandedFolders.value.has(folderPath)) {
+    expandedFolders.value.delete(folderPath)
+  } else {
+    expandedFolders.value.add(folderPath)
+  }
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return bytes + " B"
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB"
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB"
+}
+
+function fileIcon(ext: string): string {
+  if (ext === "md") return "description"
+  if (ext === "json") return "data_object"
+  if (ext === "js" || ext === "ts") return "code"
+  if (ext === "toml") return "settings"
+  if (ext === "yml" || ext === "yaml") return "settings"
+  if (ext === "py") return "code"
+  if (ext === "txt") return "article"
+  return "draft"
+}
+
+function folderIcon(): string {
+  return "folder"
+}
+
+watch(activeTab, (tab) => {
+  if (tab === "tools" && isMcp.value && !isMarketItem.value && !mcpToolsData.value && !mcpToolsLoading.value) {
+    loadMcpTools()
+  }
+  if (tab === "files" && isSkill.value && !isMarketItem.value && !skillFileTree.value.length && !skillFilesLoading.value) {
+    loadSkillFiles()
   }
 })
 
@@ -251,6 +375,7 @@ const detailTitle = computed(() => {
   if (isSuite.value && activeTab.value === "skills") return "套件技能"
   if (isPrompt.value) return "提示词内容"
   if (isMcp.value && activeTab.value === "tools") return "工具"
+  if (isSkill.value && activeTab.value === "files") return "文件"
   return "详情介绍"
 })
 
@@ -309,7 +434,7 @@ const headerDescription = computed(() => {
       </header>
       <div class="slide-up mx-auto grid max-w-[1380px] gap-7 p-7 lg:grid-cols-[1fr_400px]">
         <div>
-          <nav v-if="isSuite || isMcp" class="mb-4 flex gap-8 text-sm">
+          <nav v-if="isSuite || isMcp || showFilesTab" class="mb-4 flex gap-8 text-sm">
             <button
               v-if="isSuite"
               class="pb-2 font-medium transition-colors"
@@ -334,6 +459,18 @@ const headerDescription = computed(() => {
               :class="activeTab === 'tools' ? 'border-b-2 border-[#171717] text-[#171717]' : 'text-[#8d8d8a] hover:text-[#171717]'"
               @click="switchTab('tools')"
             >工具</button>
+            <button
+              v-if="showFilesTab"
+              class="pb-2 font-medium transition-colors"
+              :class="activeTab === 'files' ? 'border-b-2 border-[#171717] text-[#171717]' : 'text-[#8d8d8a] hover:text-[#171717]'"
+              @click="switchTab('files')"
+            >文件</button>
+            <button
+              v-if="showFilesTab"
+              class="pb-2 font-medium transition-colors"
+              :class="activeTab === 'content' ? 'border-b-2 border-[#171717] text-[#171717]' : 'text-[#8d8d8a] hover:text-[#171717]'"
+              @click="switchTab('content')"
+            >详情</button>
           </nav>
           <article class="rounded-2xl border border-[#e9e9e7] bg-white p-6">
             <h3 class="text-2xl font-bold text-[#171717]">{{ detailTitle }}</h3>
@@ -426,6 +563,89 @@ const headerDescription = computed(() => {
               <p v-else-if="mcpToolsData && (!mcpToolsData.tools || !mcpToolsData.tools.length)" class="text-sm text-[#8d8d8a] py-8 text-center">该 MCP 没有可用的工具</p>
             </div>
 
+            <!-- 技能文件 tab：左右分栏 -->
+            <div v-else-if="isSkill && activeTab === 'files'" class="mt-5 flex gap-0 h-[calc(100vh-320px)] min-h-[400px]">
+              <!-- 左侧：文件树 -->
+              <div class="w-64 shrink-0 border-r border-[#e9e9e7] overflow-y-auto pr-3">
+                <div v-if="skillFilesLoading" class="text-xs text-[#8d8d8a] animate-pulse py-4 px-2">加载中...</div>
+                <p v-else-if="skillFilesError" class="text-xs text-red-500 py-4 px-2">{{ skillFilesError }}</p>
+                <div v-else-if="skillFileTree.length" class="py-1">
+                  <template v-for="node in skillFileTree" :key="node.path">
+                    <!-- 文件夹（递归渲染） -->
+                    <div v-if="node.kind === 'folder'" class="select-none">
+                      <div
+                        class="flex items-center gap-1.5 px-2 py-1 text-xs text-[#8d8d8a] hover:text-[#171717] cursor-pointer rounded hover:bg-[#f4f4f3] transition-colors"
+                        @click="toggleFolder(node.path)"
+                      >
+                        <span class="material-symbols-outlined text-sm transition-transform" :class="expandedFolders.has(node.path) ? 'rotate-90' : ''">chevron_right</span>
+                        <span class="material-symbols-outlined text-sm">{{ folderIcon() }}</span>
+                        <span class="truncate">{{ node.name }}</span>
+                      </div>
+                      <div v-if="expandedFolders.has(node.path) && node.children" class="ml-3 border-l border-[#e9e9e7] pl-2">
+                        <!-- 递归：遍历子节点 -->
+                        <template v-for="child in node.children" :key="child.path">
+                          <!-- 子文件夹 -->
+                          <div v-if="child.kind === 'folder'" class="select-none">
+                            <div
+                              class="flex items-center gap-1.5 px-2 py-1 text-xs text-[#8d8d8a] hover:text-[#171717] cursor-pointer rounded hover:bg-[#f4f4f3] transition-colors"
+                              @click="toggleFolder(child.path)"
+                            >
+                              <span class="material-symbols-outlined text-sm transition-transform" :class="expandedFolders.has(child.path) ? 'rotate-90' : ''">chevron_right</span>
+                              <span class="material-symbols-outlined text-sm">{{ folderIcon() }}</span>
+                              <span class="truncate">{{ child.name }}</span>
+                            </div>
+                            <div v-if="expandedFolders.has(child.path) && child.children" class="ml-3 border-l border-[#e9e9e7] pl-2">
+                              <template v-for="grandchild in child.children" :key="grandchild.path">
+                                <div
+                                  class="flex items-center gap-1.5 px-2 py-1 text-xs cursor-pointer rounded transition-colors"
+                                  :class="selectedFilePath === grandchild.path ? 'bg-blue-50 text-blue-700 font-medium' : 'text-[#8d8d8a] hover:text-[#171717] hover:bg-[#f4f4f3]'"
+                                  @click="selectFile(grandchild)"
+                                >
+                                  <span class="material-symbols-outlined text-sm">{{ grandchild.kind === 'folder' ? folderIcon() : fileIcon(grandchild.ext) }}</span>
+                                  <span class="truncate">{{ grandchild.name }}</span>
+                                </div>
+                              </template>
+                            </div>
+                          </div>
+                          <!-- 子文件 -->
+                          <div
+                            v-else
+                            class="flex items-center gap-1.5 px-2 py-1 text-xs cursor-pointer rounded transition-colors"
+                            :class="selectedFilePath === child.path ? 'bg-blue-50 text-blue-700 font-medium' : 'text-[#8d8d8a] hover:text-[#171717] hover:bg-[#f4f4f3]'"
+                            @click="selectFile(child)"
+                          >
+                            <span class="material-symbols-outlined text-sm">{{ fileIcon(child.ext) }}</span>
+                            <span class="truncate">{{ child.name }}</span>
+                          </div>
+                        </template>
+                      </div>
+                    </div>
+                    <!-- 根级文件 -->
+                    <div
+                      v-else
+                      class="flex items-center gap-1.5 px-2 py-1 text-xs cursor-pointer rounded transition-colors"
+                      :class="selectedFilePath === node.path ? 'bg-blue-50 text-blue-700 font-medium' : 'text-[#8d8d8a] hover:text-[#171717] hover:bg-[#f4f4f3]'"
+                      @click="selectFile(node)"
+                    >
+                      <span class="material-symbols-outlined text-sm">{{ fileIcon(node.ext) }}</span>
+                      <span class="truncate">{{ node.name }}</span>
+                    </div>
+                  </template>
+                </div>
+                <p v-else class="text-xs text-[#8d8d8a] py-4 px-2">暂无文件</p>
+              </div>
+
+              <!-- 右侧：内容预览 -->
+              <div class="flex-1 min-w-0 overflow-y-auto pl-4">
+                <div v-if="!selectedFilePath" class="text-sm text-[#8d8d8a] py-8 text-center">选择左侧文件查看内容</div>
+                <div v-else-if="fileContentLoading" class="text-sm text-[#8d8d8a] animate-pulse py-4">加载中...</div>
+                <!-- Markdown 渲染 -->
+                <div v-else-if="selectedFileName.endsWith('.md')" class="prose prose-sm max-w-none text-[#555] leading-7" v-html="renderMarkdown(selectedFileContent)"></div>
+                <!-- 代码文件 -->
+                <pre v-else class="text-xs font-mono text-[#171717] whitespace-pre-wrap break-all leading-relaxed m-0">{{ selectedFileContent }}</pre>
+              </div>
+            </div>
+
             <!-- MCP 概览 tab -->
             <div v-else-if="isMcp && activeTab === 'overview'" class="mt-5">
               <div v-if="detailLoading" class="text-sm text-[#8d8d8a] animate-pulse">加载详情中...</div>
@@ -494,6 +714,7 @@ const headerDescription = computed(() => {
               <AxButton variant="primary" size="md" icon="play_arrow" :loading="mcpCallLoading" @click="executeMcpTool">执行</AxButton>
             </template>
           </AxDialog>
+
         </div>
         <aside>
           <AxButton

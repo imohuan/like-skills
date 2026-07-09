@@ -103,6 +103,14 @@ export const api = {
   async getMcpContent(name: string): Promise<{ content: string; entry: IndexEntry }> {
     return get(`/api/mcp/${name}/content`)
   },
+  // 技能文件夹文件列表
+  async getSkillFiles(name: string): Promise<{ files: Array<{ name: string; path: string; size: number; ext: string; kind: 'file' | 'folder'; children?: any[] }>; folderPath: string }> {
+    return get(`/api/skills/${name}/files`)
+  },
+  // 技能文件夹下某个文件内容
+  async getSkillFileContent(name: string, file: string): Promise<{ content: string; fileName: string; size: number; path: string }> {
+    return get(`/api/skills/${name}/file-content?file=${encodeURIComponent(file)}`)
+  },
   async saveSkillContent(name: string, data: { content?: string; name?: string; description?: string; tags?: string; group?: string }): Promise<{ success: boolean }> {
     return post(`/api/skills/${name}/content`, data)
   },

@@ -177,6 +177,8 @@ async function doInstall(r: any) {
 }
 
 function isInstalled(r: any): boolean {
+  // 本地已安装的技能（无 adapter/source）默认就是已安装的
+  if (!r.adapter && !r.source) return true
   return installedKeys.value.has(resultKey(r))
 }
 

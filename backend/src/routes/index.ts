@@ -419,6 +419,106 @@ function indexRoutes(app: FastifyInstance) {
     return { success: true }
   })
 
+    // 技能文件夹文件列表（递归，支持嵌套子目录）
+  app.get<{ Params: { name: string } }>('/api/skills/:name/files', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const entry = await findEntry(repoId, 'skill', req.params.name)
+    if (!entry) return reply.status(404).send({ error: 'Not found' })
+    const { readdir, stat } = await import('node:fs/promises')
+    const { join, relative, basename } = await import('node:path')
+
+    // entry.path is like 'skills/name/SKILL.md', the folder is dirname
+    const rootPath = join(repoPath(repoId), entry.path, '..')
+
+    interface FileNode {
+      name: string
+      path: string
+      size: number
+      ext: string
+      kind: 'file' | 'folder'
+      children?: FileNode[]
+    }
+
+    async function scanDir(dirPath: string): Promise<FileNode[]> {
+      const result: FileNode[] = []
+      try {
+        const entries = await readdir(dirPath)
+        // sort: folders first, then files, alphabetical
+        const sorted = entries.sort((a, b) => {
+          // hidden files last
+          const aHidden = a.startsWith('.')
+          const bHidden = b.startsWith('.')
+          if (aHidden !== bHidden) return aHidden ? 1 : -1
+          return a.localeCompare(b)
+        })
+        for (const name of sorted) {
+          const fp = join(dirPath, name)
+          try {
+            const st = await stat(fp)
+            const relPath = relative(repoPath(repoId), fp).replace(/\\/g, '/')
+            if (st.isDirectory()) {
+              const children = await scanDir(fp)
+              result.push({
+                name,
+                path: relPath,
+                size: 0,
+                ext: '',
+                kind: 'folder',
+                children,
+              })
+            } else if (st.isFile()) {
+              result.push({
+                name,
+                path: relPath,
+                size: st.size,
+                ext: name.split('.').pop() || '',
+                kind: 'file',
+              })
+            }
+          } catch {}
+        }
+      } catch {}
+      // re-sort: folders first, then files
+      result.sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1
+        return a.name.localeCompare(b.name)
+      })
+      return result
+    }
+
+    const files = await scanDir(rootPath)
+    return { files, folderPath: rootPath }
+  })
+
+  // 技能文件夹下某个文件的内容
+  app.get<{ Params: { name: string }, Querystring: { file: string } }>('/api/skills/:name/file-content', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const entry = await findEntry(repoId, 'skill', req.params.name)
+    if (!entry) return reply.status(404).send({ error: 'Not found' })
+    const fileName = req.query.file
+    if (!fileName) return reply.status(400).send({ error: 'file query param required' })
+    const { join, relative } = await import('node:path')
+    const { readFile, stat } = await import('node:fs/promises')
+    const folderPath = join(repoPath(repoId), entry.path, '..')
+    
+    // 支持两种传法：纯文件名 or 相对路径
+    let filePath = join(folderPath, fileName)
+    // 如果 fileName 已经是相对于 repo 的完整路径（如 skills/brainstorming/scripts/helper.js），直接用
+    if (fileName.includes('/')) {
+      filePath = join(repoPath(repoId), fileName)
+    }
+    
+    try {
+      const content = await readFile(filePath, 'utf-8')
+      const st = await stat(filePath)
+      return { content, fileName, size: st.size, path: filePath }
+    } catch (e: any) {
+      return reply.status(404).send({ error: e?.message || 'File not found' })
+    }
+  })
+
   // 新建
   app.post<{ Body: { name: string; description?: string; tags?: string; group?: string; content?: string } }>('/api/skills/create', async (req, reply) => {
     const repoId = await activeRepoId()
