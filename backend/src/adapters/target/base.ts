@@ -29,8 +29,9 @@ export interface PlatformResource {
   kind: string        // "skill" | "command" | "agent" | "mcp" | "hook" | "rule"
   name: string
   description: string
-  path: string        // 平台目录下的相对路径
+  path: string        // 平台目录下的绝对路径
   exists: boolean
+  extra?: any         // 附加数据（MCP: 单个 server 配置）
 }
 
 // ---- 接口 ----
@@ -333,6 +334,7 @@ export async function scanMcpJson(
           description: (config as any)?.description || `MCP Server: ${name}`,
           path: mcpConfigPath,
           exists: true,
+          extra: config,
         })
       }
     }

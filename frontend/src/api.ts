@@ -215,9 +215,24 @@ export const api = {
     return post<IndexEntry>('/api/import', { type, name, files })
   },
 
+  // 打开指定路径文件夹
+  async openFolder(path: string): Promise<{ success: boolean; path: string }> {
+    return post('/api/open-folder', { path })
+  },
+
     // 获取扫描文件内容
   async getFileContent(path: string, kind: string): Promise<{ content: string; path: string; kind: string; parsed?: any }> {
     return post('/api/platforms/file-content', { path, kind })
+  },
+
+  // 检测 MCP server 的工具列表
+  async getMcpTools(path: string, name: string): Promise<{ name: string; command: string; args: string; toolCount: number; tools: Array<{ name: string; description: string; inputSchema: any }> }> {
+    return post('/api/platforms/mcp-tools', { path, name })
+  },
+
+  // 执行 MCP 工具
+  async callMcpTool(path: string, name: string, toolName: string, args: Record<string, unknown>): Promise<{ toolName: string; result: any }> {
+    return post('/api/platforms/mcp-call', { path, name, toolName, args })
   },
 
   // 从扫描结果导入资源到项目

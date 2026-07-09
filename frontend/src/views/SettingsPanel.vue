@@ -1,10 +1,10 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, onMounted } from "vue"
 import api from "../api"
 import type { RepoInfo, SourceEntry, PlatformInfo } from "../types"
 import PlatformScanDialog from "./PlatformScanDialog.vue"
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; imported: [] }>()
 
 
 
@@ -214,7 +214,7 @@ async function doInstall() {
                     <span v-if="r.hasRemote" :class="r.ahead > 0 ? 'text-amber-600' : 'text-emerald-600'">{{ r.ahead > 0
                       ? r.ahead + ' 未推送' : '已同步' }}</span>
                     <span :class="r.isClean ? 'text-emerald-600' : 'text-amber-600'">{{ r.isClean ? '干净' : '有改动'
-                      }}</span>
+                    }}</span>
                     <AxButton v-if="!r.isClean" variant="outline" size="sm" icon="publish"
                       :disabled="publishing === r.id" @click="showPublishDialog = true; publishRepoId = r.id">
                       <span v-if="publishing === r.id"
@@ -350,11 +350,13 @@ async function doInstall() {
               <h3 class="text-lg font-bold text-[#171717]">平台功能</h3>
               <p class="text-sm text-[#8d8d8a]">检测、导出、安装预设到目标平台</p>
             </div>
-            <AxButton variant="outline" size="lg" icon="radar" :disabled="detecting" @click="detectPlatforms">{{
-              detecting ?
-              "检测中..." : "重新检测" }}</AxButton>
-            <AxButton variant="outline" size="lg" icon="travel_explore"
-              @click="scanPlatform = '__all__'; scanPlatformLabel = '全部平台'">扫描全部</AxButton>
+            <div class="flex items-center gap-3">
+              <AxButton variant="outline" size="lg" icon="radar" :disabled="detecting" @click="detectPlatforms">{{
+                detecting ?
+                  "检测中..." : "重新检测" }}</AxButton>
+              <AxButton variant="outline" size="lg" icon="travel_explore"
+                @click="scanPlatform = '__all__'; scanPlatformLabel = '全部平台'">扫描全部</AxButton>
+            </div>
           </div>
 
           <!-- 平台卡片 -->
@@ -371,7 +373,7 @@ async function doInstall() {
                 <span class="rounded-full px-2 py-1 text-xs"
                   :class="p.installed ? 'bg-emerald-50 text-emerald-700' : 'bg-[#efefed] text-[#8d8d8a]'">{{ p.installed
                     ? "已安装"
-                  : "未检测到" }}</span>
+                    : "未检测到" }}</span>
               </div>
               <div class="mt-3 flex flex-wrap gap-1"><span v-for="f in p.supportedPromptForms" :key="f"
                   class="rounded-md bg-white px-2 py-1 font-mono text-[11px] text-[#8d8d8a]">{{ f }}</span></div>
@@ -469,11 +471,11 @@ async function doInstall() {
     </template>
   </AxDialog>
 
-  <AxDialog :model-value="scanPlatform !== null" no-header max-width="max-w-4xl" body-class="!p-0"
+  <AxDialog :model-value="scanPlatform !== null" no-header max-width="max-w-7xl" body-class="!p-0"
     @update:model-value="(v: boolean) => { if (!v) scanPlatform = null }">
     <template #default>
       <PlatformScanDialog v-if="scanPlatform" :platform="scanPlatform" :platform-label="scanPlatformLabel"
-        @close="scanPlatform = null" />
+        @close="scanPlatform = null" @imported="emit('imported')" />
     </template>
   </AxDialog>
 </template>

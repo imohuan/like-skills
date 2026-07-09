@@ -73,8 +73,9 @@ class CodexAdapter implements TargetAdapter {
             kind: 'mcp',
             name,
             description: (srv as any)?.description || `MCP Server: ${name}`,
-            path: '~/.codex/config.toml',
+            path: paths.mcpConfigPath,
             exists: true,
+            extra: srv,
           })
         }
       } catch { /* ignore */ }

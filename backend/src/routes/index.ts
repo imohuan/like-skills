@@ -627,7 +627,7 @@ function platformsRoutes(app: FastifyInstance) {
   })
 
   // 从扫描结果导入资源到当前项目
-  app.post<{ Body: { items: Array<{ platform: string; kind: string; name: string; path: string }> } }>('/api/platforms/import', async (req, reply) => {
+  app.post<{ Body: { items: Array<{ platform: string; kind: string; name: string; path: string; extra?: any }> } }>('/api/platforms/import', async (req, reply) => {
     const repoId = await activeRepoId()
     if (!repoId) return reply.status(400).send({ error: 'No active repo' })
     const { items } = req.body
@@ -691,14 +691,31 @@ function platformsRoutes(app: FastifyInstance) {
             path: (item.kind === 'agent' ? 'agents/' : 'prompts/') + item.name + '.md', version: '0.1.0', contentHash: computeContentHash(content),
           })
         } else if (item.kind === 'mcp') {
-          const content = await readFile(item.path, 'utf-8')
           const targetDir = join(repoPath(repoId), 'mcp', 'configs')
           await mkdir(targetDir, { recursive: true })
           const targetPath = join(targetDir, item.name + '.json')
-          await writeFile(targetPath, content, 'utf-8')
+          // 如果有 extra 数据（单个 MCP server 配置），直接用它；否则读文件提取
+          let mcpContent: string
+          if (item.extra && typeof item.extra === 'object') {
+            mcpContent = JSON.stringify(item.extra, null, 2) + '\n'
+          } else {
+            const raw = await readFile(item.path, 'utf-8')
+            // 尝试从完整配置文件中提取单个 server
+            try {
+              const parsed = JSON.parse(raw)
+              if (parsed.mcpServers?.[item.name]) {
+                mcpContent = JSON.stringify(parsed.mcpServers[item.name], null, 2) + '\n'
+              } else {
+                mcpContent = raw
+              }
+            } catch {
+              mcpContent = raw
+            }
+          }
+          await writeFile(targetPath, mcpContent, 'utf-8')
           await upsertEntry(repoId, {
             name: item.name, description: '', tags: [], group: '', type: 'mcp-config' as const,
-            path: 'mcp/configs/' + item.name + '.json', version: '0.1.0', contentHash: computeContentHash(content),
+            path: 'mcp/configs/' + item.name + '.json', version: '0.1.0', contentHash: computeContentHash(mcpContent),
           })
         } else {
           // hook, rule 等其他类型，放到对应目录
@@ -756,12 +773,154 @@ function platformsRoutes(app: FastifyInstance) {
         return { content, path, kind, parsed }
       }
 
+      
       // hook, agent, command, rule — 直接读文件
       const content = await readFile(path, 'utf-8')
       return { content, path, kind }
     } catch (e: any) {
       return reply.status(500).send({ error: e?.message || 'Read failed' })
     }
+  })
+  // 检测 MCP server 的工具列表
+  app.post<{ Body: { path: string; name: string } }>('/api/platforms/mcp-tools', async (req, reply) => {
+    const { path, name } = req.body
+    if (!path || !name) return reply.status(400).send({ error: 'path and name are required' })
+    const { existsSync } = await import('node:fs')
+    const { readFile } = await import('node:fs/promises')
+    const { spawn } = await import('node:child_process')
+    try {
+      let serverConfig: any = null
+      if (!existsSync(path)) return reply.status(404).send({ error: 'Config not found: ' + path })
+      const raw = await readFile(path, 'utf-8')
+      try {
+        const parsed = JSON.parse(raw)
+        serverConfig = parsed.mcpServers?.[name] || parsed
+      } catch {
+        try {
+          const TOML = await import('smol-toml')
+          const parsed = TOML.parse(raw) as any
+          serverConfig = parsed.mcp_servers?.[name] || parsed
+        } catch { /* ignore */ }
+      }
+      if (!serverConfig) return reply.status(404).send({ error: 'MCP server config not found for: ' + name })
+      const command: string = serverConfig.command || serverConfig.cmd
+      let rawArgs: any = serverConfig.args || []
+      let args: string[] = []
+      if (Array.isArray(rawArgs)) { args = rawArgs.map(String) }
+      else if (typeof rawArgs === 'string') {
+        if (process.platform === 'win32' && command === 'cmd') { args = ['/c', rawArgs] }
+        else { args = rawArgs.split(/\s+/).filter(Boolean) }
+      }
+      if (!command) return reply.status(400).send({ error: 'No command in MCP config' })
+      const env = { ...process.env }
+      if (serverConfig.env && typeof serverConfig.env === 'object') { Object.assign(env, serverConfig.env) }
+      const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env, shell: process.platform === 'win32' })
+      let buffer = ''
+      const pending = new Map<number, { resolve: Function; reject: Function }>()
+      let requestId = 0
+      child.stdout!.on('data', (chunk: Buffer) => { buffer += chunk.toString(); const lines = buffer.split('\n'); buffer = lines.pop() || ''; for (const line of lines) { if (!line.trim()) continue; try { const msg = JSON.parse(line); if (msg.id !== undefined && pending.has(msg.id)) { pending.get(msg.id)!.resolve(msg); pending.delete(msg.id) } } catch { /* skip */ } } })
+      child.stderr!.on('data', () => {})
+      function sendRpc(method: string, params?: any): Promise<any> {
+        return new Promise((resolve, reject) => {
+          const id = ++requestId; const msg = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'; pending.set(id, { resolve, reject }); child.stdin!.write(msg)
+          setTimeout(() => { if (pending.has(id)) { pending.get(id)!.reject(new Error('Timeout')); pending.delete(id) } }, 15000)
+        })
+      }
+      const initResult = await sendRpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'like-skills', version: '0.1.0' } })
+      child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
+      const toolsResult = await sendRpc('tools/list')
+      child.kill()
+      const tools = toolsResult?.result?.tools || []
+      return { name, command, args: Array.isArray(serverConfig.args) ? serverConfig.args.join(' ') : serverConfig.args, toolCount: tools.length, tools: tools.map((t: any) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema || {} })) }
+  // 执行 MCP 工具
+  app.post<{ Body: { path: string; name: string; toolName: string; args: Record<string, unknown> } }>('/api/platforms/mcp-call', async (req, reply) => {
+    const { path, name, toolName, args } = req.body
+    if (!path || !name || !toolName) return reply.status(400).send({ error: 'path, name, toolName are required' })
+    const { existsSync } = await import('node:fs')
+    const { readFile } = await import('node:fs/promises')
+    const { spawn } = await import('node:child_process')
+    try {
+      let serverConfig: any = null
+      if (!existsSync(path)) return reply.status(404).send({ error: 'Config not found: ' + path })
+      const raw = await readFile(path, 'utf-8')
+      try { const parsed = JSON.parse(raw); serverConfig = parsed.mcpServers?.[name] || parsed }
+      catch { try { const TOML = await import('smol-toml'); const parsed = TOML.parse(raw) as any; serverConfig = parsed.mcp_servers?.[name] || parsed } catch {} }
+      if (!serverConfig) return reply.status(404).send({ error: 'MCP server config not found for: ' + name })
+      const command: string = serverConfig.command || serverConfig.cmd
+      let rawArgs: any = serverConfig.args || []
+      let cmdArgs: string[] = []
+      if (Array.isArray(rawArgs)) { cmdArgs = rawArgs.map(String) }
+      else if (typeof rawArgs === 'string') {
+        if (process.platform === 'win32' && command === 'cmd') { cmdArgs = ['/c', rawArgs] }
+        else { cmdArgs = rawArgs.split(/\s+/).filter(Boolean) }
+      }
+      if (!command) return reply.status(400).send({ error: 'No command in MCP config' })
+      const env = { ...process.env }
+      if (serverConfig.env && typeof serverConfig.env === 'object') { Object.assign(env, serverConfig.env) }
+      const child = spawn(command, cmdArgs, { stdio: ['pipe', 'pipe', 'pipe'], env, shell: process.platform === 'win32' })
+      let buffer = ''
+      const pending = new Map<number, { resolve: Function; reject: Function }>()
+      let requestId = 0
+      child.stdout!.on('data', (chunk: Buffer) => { buffer += chunk.toString(); const lines = buffer.split('\n'); buffer = lines.pop() || ''; for (const line of lines) { if (!line.trim()) continue; try { const msg = JSON.parse(line); if (msg.id !== undefined && pending.has(msg.id)) { pending.get(msg.id)!.resolve(msg); pending.delete(msg.id) } } catch {} } })
+      child.stderr!.on('data', () => {})
+      function sendRpc(method: string, params?: any): Promise<any> {
+        return new Promise((resolve, reject) => {
+          const id = ++requestId; const msg = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'; pending.set(id, { resolve, reject }); child.stdin!.write(msg)
+          setTimeout(() => { if (pending.has(id)) { pending.get(id)!.reject(new Error('Timeout')); pending.delete(id) } }, 30000)
+        })
+      }
+      await sendRpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'like-skills', version: '0.1.0' } })
+      child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
+      const callResult = await sendRpc('tools/call', { name: toolName, arguments: args || {} })
+      child.kill()
+      return { toolName, result: callResult?.result || callResult }
+    } catch (e: any) { return reply.status(500).send({ error: e?.message || 'MCP tool call failed' }) }
+  })
+    } catch (e: any) { return reply.status(500).send({ error: e?.message || 'MCP tools detection failed' }) }
+  })
+  // 执行 MCP 工具
+  app.post<{ Body: { path: string; name: string; toolName: string; args: Record<string, unknown> } }>('/api/platforms/mcp-call', async (req, reply) => {
+    const { path, name, toolName, args } = req.body
+    if (!path || !name || !toolName) return reply.status(400).send({ error: 'path, name, toolName are required' })
+    const { existsSync } = await import('node:fs')
+    const { readFile } = await import('node:fs/promises')
+    const { spawn } = await import('node:child_process')
+    try {
+      let serverConfig: any = null
+      if (!existsSync(path)) return reply.status(404).send({ error: 'Config not found: ' + path })
+      const raw = await readFile(path, 'utf-8')
+      try { const parsed = JSON.parse(raw); serverConfig = parsed.mcpServers?.[name] || parsed }
+      catch { try { const TOML = await import('smol-toml'); const parsed = TOML.parse(raw) as any; serverConfig = parsed.mcp_servers?.[name] || parsed } catch {} }
+      if (!serverConfig) return reply.status(404).send({ error: 'MCP server config not found for: ' + name })
+      const command: string = serverConfig.command || serverConfig.cmd
+      let rawArgs: any = serverConfig.args || []
+      let cmdArgs: string[] = []
+      if (Array.isArray(rawArgs)) { cmdArgs = rawArgs.map(String) }
+      else if (typeof rawArgs === 'string') {
+        if (process.platform === 'win32' && command === 'cmd') { cmdArgs = ['/c', rawArgs] }
+        else { cmdArgs = rawArgs.split(/\s+/).filter(Boolean) }
+      }
+      if (!command) return reply.status(400).send({ error: 'No command in MCP config' })
+      const env = { ...process.env }
+      if (serverConfig.env && typeof serverConfig.env === 'object') { Object.assign(env, serverConfig.env) }
+      const child = spawn(command, cmdArgs, { stdio: ['pipe', 'pipe', 'pipe'], env, shell: process.platform === 'win32' })
+      let buffer = ''
+      const pending = new Map<number, { resolve: Function; reject: Function }>()
+      let requestId = 0
+      child.stdout!.on('data', (chunk: Buffer) => { buffer += chunk.toString(); const lines = buffer.split('\n'); buffer = lines.pop() || ''; for (const line of lines) { if (!line.trim()) continue; try { const msg = JSON.parse(line); if (msg.id !== undefined && pending.has(msg.id)) { pending.get(msg.id)!.resolve(msg); pending.delete(msg.id) } } catch {} } })
+      child.stderr!.on('data', () => {})
+      function sendRpc(method: string, params?: any): Promise<any> {
+        return new Promise((resolve, reject) => {
+          const id = ++requestId; const msg = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'; pending.set(id, { resolve, reject }); child.stdin!.write(msg)
+          setTimeout(() => { if (pending.has(id)) { pending.get(id)!.reject(new Error('Timeout')); pending.delete(id) } }, 30000)
+        })
+      }
+      await sendRpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'like-skills', version: '0.1.0' } })
+      child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
+      const callResult = await sendRpc('tools/call', { name: toolName, arguments: args || {} })
+      child.kill()
+      return { toolName, result: callResult?.result || callResult }
+    } catch (e: any) { return reply.status(500).send({ error: e?.message || 'MCP tool call failed' }) }
   })
 }
 
@@ -846,7 +1005,17 @@ function gitRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post<{ Body: { message: string } }>('/api/publish', async (req) => {
+  
+  // 打开指定路径的文件夹
+  app.post<{ Body: { path: string } }>('/api/open-folder', async (req, reply) => {
+    const { path } = req.body
+    if (!path) return reply.status(400).send({ error: 'path is required' })
+    const { existsSync } = await import('node:fs')
+    if (!existsSync(path)) return reply.status(404).send({ error: 'Path not found: ' + path })
+    openFolder(path)
+    return { success: true, path }
+  })
+app.post<{ Body: { message: string } }>('/api/publish', async (req) => {
     const repoId = await activeRepoId()
     if (!repoId) return { success: false, merged: [], message: 'No active repo' }
     return publishRepo(repoId, req.body.message)

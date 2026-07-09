@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue"
 import api from "../api"
+import AxJsonViewer from "../components/ui/AxJsonViewer.vue"
 
 const props = defineProps<{
   item: any
@@ -95,6 +96,94 @@ const displayItem = computed(() => ({
 }))
 
 const detailContent = computed(() => detailData.value?.detailContent || "")
+
+// MCP 概览 JSON 数据
+const mcpOverviewData = computed(() => {
+  if (!isMcp.value || !detailContent.value) return null
+  try { return JSON.parse(detailContent.value) } catch { return detailContent.value }
+})
+
+// ---- MCP 工具检测 & 执行 ----
+const mcpToolsLoading = ref(false)
+const mcpToolsData = ref<any>(null)
+const mcpToolsError = ref("")
+const mcpViewMode = ref<"title" | "desc" | "full">("full")
+const showMcpCallDialog = ref(false)
+const mcpCallTool = ref<any>(null)
+const mcpCallArgs = ref<Record<string, string>>({})
+const mcpCallArgsText = computed({
+  get: () => JSON.stringify(mcpCallArgs.value, null, 2),
+  set: (val: string) => {
+    try { mcpCallArgs.value = JSON.parse(val) } catch { /* ignore parse errors */ }
+  }
+})
+const mcpCallLoading = ref(false)
+const mcpCallResult = ref<any>(null)
+const mcpCallError = ref("")
+
+async function loadMcpTools() {
+  if (!isMcp.value || !props.item) return
+  if (isMarketItem.value) return
+  mcpToolsLoading.value = true
+  mcpToolsError.value = ""
+  mcpToolsData.value = null
+  try {
+    const itemPath = props.item.path || ""
+    let fullPath = itemPath
+    if (itemPath && !itemPath.match(/^[A-Za-z]:/) && !itemPath.startsWith("/")) {
+      const repo = await api.getRepo()
+      if (repo && repo.localPath) { fullPath = repo.localPath.replace(/[\\/]+$/, "") + "/" + itemPath }
+    }
+    mcpToolsData.value = await api.getMcpTools(fullPath, props.item.name)
+  } catch (e: any) {
+    mcpToolsError.value = (e && e.message) ? e.message : "无法获取工具列表"
+  }
+  mcpToolsLoading.value = false
+}
+
+function openMcpCall(tool: any) {
+  mcpCallTool.value = tool
+  mcpCallArgs.value = {}
+  mcpCallResult.value = null
+  mcpCallError.value = ""
+  if (tool.inputSchema && tool.inputSchema.properties) {
+    for (const [key, prop] of Object.entries(tool.inputSchema.properties) as any[]) {
+      if ((prop as any).default !== undefined) mcpCallArgs.value[key] = String((prop as any).default)
+      else if ((prop as any).type === "boolean") mcpCallArgs.value[key] = "false"
+      else mcpCallArgs.value[key] = ""
+    }
+  }
+  showMcpCallDialog.value = true
+}
+
+async function executeMcpTool() {
+  if (!mcpCallTool.value) return
+  mcpCallLoading.value = true
+  mcpCallError.value = ""
+  mcpCallResult.value = null
+  try {
+    const parsedArgs: Record<string, unknown> = {}
+    for (const [key, val] of Object.entries(mcpCallArgs.value)) {
+      try { parsedArgs[key] = JSON.parse(val) } catch { parsedArgs[key] = val }
+    }
+    const itemPath = props.item.path || ""
+    let fullPath = itemPath
+    if (itemPath && !itemPath.match(/^[A-Za-z]:/) && !itemPath.startsWith("/")) {
+      const repo = await api.getRepo()
+      if (repo && repo.localPath) { fullPath = repo.localPath.replace(/[\\/]+$/, "") + "/" + itemPath }
+    }
+    mcpCallResult.value = await api.callMcpTool(fullPath, props.item.name, mcpCallTool.value.name, parsedArgs)
+  } catch (e: any) {
+    mcpCallError.value = (e && e.message) ? e.message : "执行失败"
+  }
+  mcpCallLoading.value = false
+}
+
+watch(activeTab, (tab) => {
+  if (tab === "tools" && isMcp.value && !isMarketItem.value && !mcpToolsData.value && !mcpToolsLoading.value) {
+    loadMcpTools()
+  }
+})
 
 const mcpServers = computed(() => {
   if (!isMcp.value || !detailContent.value) return []
@@ -269,20 +358,79 @@ const headerDescription = computed(() => {
               </button>
             </div>
 
-            <div v-else-if="isMcp && activeTab === 'tools'" class="mt-5 space-y-3">
-              <div
-                v-for="server in mcpServers"
-                :key="server.name"
-                class="rounded-xl border border-[#e9e9e7] bg-[#fbfbfa] p-4"
-              >
-                <div class="flex items-center justify-between gap-3">
-                  <h4 class="min-w-0 truncate text-sm font-bold text-[#171717]">{{ server.name }}</h4>
-                  <span class="shrink-0 rounded bg-blue-50 px-2 py-0.5 text-[11px] text-blue-600">MCP Server</span>
+            <!-- 工具 tab：MCP 实际工具列表 + 3 种视图 + 执行弹框 -->
+            <div v-else-if="isMcp && activeTab === 'tools'" class="mt-5">
+              <!-- 顶部：视图切换 -->
+              <div class="flex items-center justify-between mb-4">
+                <span class="text-xs text-[#8d8d8a]">{{ mcpToolsData ? mcpToolsData.toolCount + ' 个工具' : '' }}</span>
+                <div class="flex rounded-lg border border-[#e9e9e7] overflow-hidden">
+                  <button class="px-3 py-1.5 text-xs font-medium transition-colors"
+                    :class="mcpViewMode === 'title' ? 'bg-[#171717] text-white' : 'bg-white text-[#8d8d8a] hover:text-[#171717]'"
+                    @click="mcpViewMode = 'title'">标题</button>
+                  <button class="px-3 py-1.5 text-xs font-medium transition-colors border-l border-[#e9e9e7]"
+                    :class="mcpViewMode === 'desc' ? 'bg-[#171717] text-white' : 'bg-white text-[#8d8d8a] hover:text-[#171717]'"
+                    @click="mcpViewMode = 'desc'">描述</button>
+                  <button class="px-3 py-1.5 text-xs font-medium transition-colors border-l border-[#e9e9e7]"
+                    :class="mcpViewMode === 'full' ? 'bg-[#171717] text-white' : 'bg-white text-[#8d8d8a] hover:text-[#171717]'"
+                    @click="mcpViewMode = 'full'">参数</button>
                 </div>
-                <p v-if="server.command" class="mt-3 truncate font-mono text-xs text-[#555]">{{ server.command }} {{ server.args }}</p>
-                <p class="mt-2 text-xs text-[#8d8d8a]">环境变量：{{ server.envCount }} 个</p>
               </div>
-              <p v-if="!mcpServers.length" class="text-sm text-[#8d8d8a]">暂无工具信息</p>
+
+              <div v-if="mcpToolsLoading" class="text-sm text-[#8d8d8a] animate-pulse py-8 text-center">检测工具中...</div>
+              <p v-else-if="mcpToolsError" class="text-sm leading-7 text-red-500 py-4">{{ mcpToolsError }}</p>
+
+              <!-- 模式1：只显示标题 -->
+              <div v-else-if="mcpToolsData && mcpToolsData.tools && mcpToolsData.tools.length && mcpViewMode === 'title'" class="space-y-2">
+                <div v-for="tool in mcpToolsData.tools" :key="tool.name"
+                  class="flex items-center justify-between gap-3 rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] px-4 py-2.5">
+                  <span class="text-sm font-medium text-[#171717] break-words">{{ tool.name }}</span>
+                  <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" @click="openMcpCall(tool)">执行</AxButton>
+                </div>
+              </div>
+
+              <!-- 模式2：标题 + 描述 -->
+              <div v-else-if="mcpToolsData && mcpToolsData.tools && mcpToolsData.tools.length && mcpViewMode === 'desc'" class="space-y-3">
+                <div v-for="tool in mcpToolsData.tools" :key="tool.name"
+                  class="rounded-xl border border-[#e9e9e7] bg-[#fbfbfa] p-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0 flex-1">
+                      <h4 class="text-sm font-bold text-[#171717] break-words">{{ tool.name }}</h4>
+                      <p v-if="tool.description" class="mt-1 text-xs leading-5 text-[#555] line-clamp-3 break-words">{{ tool.description }}</p>
+                    </div>
+                    <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" @click="openMcpCall(tool)">执行</AxButton>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 模式3：标题 + 描述 + 参数 -->
+              <div v-else-if="mcpToolsData && mcpToolsData.tools && mcpToolsData.tools.length && mcpViewMode === 'full'" class="space-y-3">
+                <div v-for="tool in mcpToolsData.tools" :key="tool.name"
+                  class="rounded-xl border border-[#e9e9e7] bg-[#fbfbfa] p-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0 flex-1">
+                      <h4 class="text-sm font-bold text-[#171717] break-words">{{ tool.name }}</h4>
+                      <p v-if="tool.description" class="mt-1 text-xs leading-5 text-[#555] line-clamp-3 break-words">{{ tool.description }}</p>
+                      <div v-if="tool.inputSchema && tool.inputSchema.properties" class="mt-2 flex flex-wrap gap-1">
+                        <span v-for="(_prop, pkey) in tool.inputSchema.properties" :key="pkey"
+                          class="inline-flex items-center gap-1 rounded bg-[#f0f0ee] px-1.5 py-0.5 text-[10px] text-[#8d8d8a]">{{ pkey }}</span>
+                      </div>
+                    </div>
+                    <AxButton variant="secondary" size="sm" class="!rounded-lg shrink-0" @click="openMcpCall(tool)">执行</AxButton>
+                  </div>
+                </div>
+              </div>
+
+              <p v-else-if="mcpToolsData && (!mcpToolsData.tools || !mcpToolsData.tools.length)" class="text-sm text-[#8d8d8a] py-8 text-center">该 MCP 没有可用的工具</p>
+            </div>
+
+            <!-- MCP 概览 tab -->
+            <div v-else-if="isMcp && activeTab === 'overview'" class="mt-5">
+              <div v-if="detailLoading" class="text-sm text-[#8d8d8a] animate-pulse">加载详情中...</div>
+              <p v-else-if="detailError" class="text-sm leading-7 text-red-500">{{ detailError }}</p>
+              <div v-else-if="detailContent" class="mt-3 rounded-xl border border-[#e9e9e7] bg-[#fbfbfa] p-4 overflow-auto">
+                <AxJsonViewer :data="mcpOverviewData" :is-root="true" :default-expand-all="true" :expand-level="2" />
+              </div>
+              <p v-else class="mt-4 text-sm leading-7 text-[#555]">{{ displayItem.description }}</p>
             </div>
 
             <template v-else>
@@ -293,6 +441,32 @@ const headerDescription = computed(() => {
             <p v-else class="mt-4 text-sm leading-7 text-[#555]">{{ displayItem.description }}</p>
             </template>
           </article>
+
+          <!-- MCP 工具执行弹框 -->
+          <AxDialog v-model="showMcpCallDialog" :title="'执行: ' + (mcpCallTool ? mcpCallTool.name : '')" max-width="max-w-2xl">
+            <div class="space-y-4">
+              <div v-if="mcpCallTool && mcpCallTool.inputSchema && mcpCallTool.inputSchema.properties">
+                <p class="text-xs text-[#8d8d8a] mb-3">参数（JSON 格式，可直接编辑）：</p>
+                <textarea
+                  v-model="mcpCallArgsText"
+                  class="w-full min-h-[120px] rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] p-3 font-mono text-xs text-[#171717] focus:outline-none focus:border-[#171717] resize-y"
+                  placeholder='{"key": "value"}'
+                ></textarea>
+              </div>
+              <div v-else>
+                <p class="text-sm text-[#8d8d8a]">该工具不需要参数</p>
+              </div>
+
+              <div v-if="mcpCallError" class="text-sm text-red-500 bg-red-50 rounded-lg p-3">{{ mcpCallError }}</div>
+              <div v-if="mcpCallResult" class="rounded-lg border border-[#e9e9e7] bg-[#fbfbfa] p-3 max-h-60 overflow-auto">
+                <pre class="text-xs font-mono text-[#171717] whitespace-pre-wrap break-all">{{ typeof mcpCallResult.result === 'object' ? JSON.stringify(mcpCallResult.result, null, 2) : mcpCallResult.result }}</pre>
+              </div>
+            </div>
+            <template #footer>
+              <AxButton variant="ghost" size="md" @click="showMcpCallDialog = false">取消</AxButton>
+              <AxButton variant="primary" size="md" :loading="mcpCallLoading" @click="executeMcpTool">执行</AxButton>
+            </template>
+          </AxDialog>
         </div>
         <aside>
           <AxButton

@@ -28,6 +28,14 @@ const sortOptions = ["综合评分", "最新发布", "最多安装", "最多收�
 const detail = ref<any>(null)
 const showSettings = ref(false)
 const showCreateDialog = ref(false)
+const pendingDeleteItem = ref<IndexEntry | null>(null)
+const deletingItem = ref(false)
+const showDeleteConfirm = computed({
+  get: () => pendingDeleteItem.value !== null,
+  set: (value: boolean) => {
+    if (!value && !deletingItem.value) pendingDeleteItem.value = null
+  },
+})
 const { triggerNotify } = useNotify()
 
 const adapterOptions = [
@@ -129,6 +137,18 @@ function resultKey(r: any) {
 const installing = ref<string | null>(null)
 const installedKeys = ref<Set<string>>(new Set())
 
+
+async function refreshLocalLists() {
+  const [s, m, p] = await Promise.all([
+    api.getSkills(),
+    api.getMcp(),
+    api.getPrompts(),
+  ])
+  skills.value = s
+  mcpList.value = m
+  prompts.value = p
+}
+
 async function doInstall(r: any) {
   const key = resultKey(r)
   installing.value = key
@@ -175,8 +195,31 @@ async function toggleLocalEnabled(item: IndexEntry) {
   }
 }
 
-async function deleteLocalItem(item: IndexEntry) {
-  if (!window.confirm("确认删除 \"" + item.name + "\"？此操作不可恢复，文件将被永久删除。")) return
+
+async function openItemFolder(item: IndexEntry) {
+  try {
+    const repoResult = await api.getRepo()
+    if (repoResult?.localPath) {
+      const itemPath = item.path || ""
+      // 取文件/目录所在的父目录
+      const parts = itemPath.replace(/\\/g, "/").split("/")
+      const parentDir = parts.length > 1 ? parts.slice(0, -1).join("/") : ""
+      const fullPath = parentDir ? repoResult.localPath.replace(/[\\/]$/, "") + "/" + parentDir : repoResult.localPath
+      await api.openFolder(fullPath)
+    }
+  } catch (e: any) {
+    triggerNotify("打开文件夹失败: " + (e?.message || "未知错误"), "error")
+  }
+}
+
+function requestDeleteLocalItem(item: IndexEntry) {
+  pendingDeleteItem.value = item
+}
+
+async function deleteLocalItem() {
+  const item = pendingDeleteItem.value
+  if (!item) return
+  deletingItem.value = true
   try {
     if (item.type === "skill" || item.type === "mcp-config" || item.type === "mcp-code") {
       if (item.type === "skill") await api.removeSkill(item.name)
@@ -189,8 +232,11 @@ async function deleteLocalItem(item: IndexEntry) {
     else if (activeTab.value === "mcp") mcpList.value = mcpList.value.filter(m => m.name !== item.name)
     else prompts.value = prompts.value.filter(p => p.name !== item.name)
     triggerNotify("\"" + item.name + "\" 已删除", "success", "删除成功")
+    pendingDeleteItem.value = null
   } catch {
     triggerNotify("删除 \"" + item.name + "\" 失败", "error", "删除失败")
+  } finally {
+    deletingItem.value = false
   }
 }
 
@@ -424,7 +470,7 @@ const detailSuiteItems = computed(() => {
                 class="ml-auto px-1.5 py-0.5 rounded text-[10px] bg-green-50 text-green-600 font-medium">已启用</span>
               <button
                 class="relative z-20 shrink-0 ml-1 p-0.5 rounded hover:bg-red-50 text-[#c4c4c0] hover:text-red-500 transition-colors"
-                :aria-label="'删除 ' + item.name" @click.stop="deleteLocalItem(item)">
+                :aria-label="'删除 ' + item.name" @click.stop="requestDeleteLocalItem(item)">
                 <span class="material-symbols-outlined text-[14px]">delete</span>
               </button>
             </div>
@@ -486,11 +532,30 @@ const detailSuiteItems = computed(() => {
 
     <AxDialog v-model="showSettings" no-header max-width="max-w-[80vw]" body-class="!p-0 !space-y-0 ">
       <template #default="{ close }">
-        <SettingsPanel @close="close" />
+        <SettingsPanel @close="close" @imported="refreshLocalLists" />
       </template>
     </AxDialog>
 
     <EditItemDialog v-model="showCreateDialog" :type="createType" mode="create" @saved="addCreatedItem" />
+
+    <AxDialog v-model="showDeleteConfirm" title="确认删除" icon="delete" max-width="max-w-sm" :close-on-overlay="!deletingItem">
+      <template #default>
+        <div v-if="pendingDeleteItem" class="space-y-2 text-sm leading-6">
+          <p class="font-medium text-[#171717]">
+            确认删除 "{{ pendingDeleteItem.name }}"？
+          </p>
+          <p class="text-[#8d8d8a]">
+            此操作不可恢复，文件将被永久删除。
+          </p>
+        </div>
+      </template>
+      <template #footer="{ close }">
+        <AxButton variant="outline" size="lg" :disabled="deletingItem" @click="close">取消</AxButton>
+        <AxButton variant="danger" size="lg" icon="delete" :loading="deletingItem" @click="deleteLocalItem">
+          {{ deletingItem ? '删除中...' : '确认删除' }}
+        </AxButton>
+      </template>
+    </AxDialog>
 
     <ItemDetailOverlay v-if="detail" :item="detail" :installing-key="installing" :is-installed="isInstalled(detail)"
       :suite-items="detailSuiteItems" @close="detail = null" @install="doInstall" @select-item="detail = $event" />
