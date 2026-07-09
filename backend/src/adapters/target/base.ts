@@ -280,7 +280,7 @@ export async function scanSkillDir(
       kind: 'skill',
       name: entry.name,
       description,
-      path: `${pathPrefix}/${entry.name}/`,
+      path: join(skillDir, entry.name),
       exists,
     })
   }
@@ -310,7 +310,7 @@ export async function scanMdDir(
       kind,
       name: entry.name.replace('.md', ''),
       description,
-      path: `${pathPrefix}/${entry.name}`,
+      path: join(dir, entry.name),
       exists: true,
     })
   }
@@ -331,7 +331,7 @@ export async function scanMcpJson(
           kind: 'mcp',
           name,
           description: (config as any)?.description || `MCP Server: ${name}`,
-          path: pathLabel,
+          path: mcpConfigPath,
           exists: true,
         })
       }
@@ -356,7 +356,7 @@ export async function scanFileDir(
       kind,
       name: entry.name,
       description: '',
-      path: `${pathPrefix}/${entry.name}`,
+      path: join(dir, entry.name),
       exists: true,
     })
   }

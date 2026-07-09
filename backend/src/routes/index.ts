@@ -1,4 +1,4 @@
-/**
+﻿/**
  * API 路由注册 — RESTful 接口
  *
  * Phase 2 用骨架实现（返回 mock 数据）；Phase 3/4 接入核心服务。
@@ -624,6 +624,144 @@ function platformsRoutes(app: FastifyInstance) {
     result.preset.repoId = repoId
     await createPreset(repoId, result.preset)
     return result
+  })
+
+  // 从扫描结果导入资源到当前项目
+  app.post<{ Body: { items: Array<{ platform: string; kind: string; name: string; path: string }> } }>('/api/platforms/import', async (req, reply) => {
+    const repoId = await activeRepoId()
+    if (!repoId) return reply.status(400).send({ error: 'No active repo' })
+    const { items } = req.body
+    if (!items?.length) return reply.status(400).send({ error: 'No items to import' })
+
+    const { readFile } = await import('node:fs/promises')
+    const { existsSync } = await import('node:fs')
+    const results: any[] = []
+    let imported = 0, skipped = 0
+
+    for (const item of items) {
+      try {
+        if (!existsSync(item.path)) { skipped++; results.push({ ...item, status: 'skipped', reason: 'file not found' }); continue }
+        const fileName = item.path.split(/[\\/]/).pop() || item.name
+
+        if (item.kind === 'skill') {
+          // 复制 skill 目录到 repo
+          const { statSync: stSync } = await import('node:fs')
+          let srcDir = item.path
+          // path 可能是 SKILL.md 文件路径或目录路径
+          try {
+            if (stSync(item.path).isDirectory()) {
+              srcDir = item.path
+            } else {
+              srcDir = dirname(item.path)
+            }
+          } catch { srcDir = item.path }
+          const targetDir = join(repoPath(repoId), 'skills', item.name)
+          await mkdir(targetDir, { recursive: true })
+          // 复制 skill 目录下所有文件
+          const { readdir: rd, copyFile } = await import('node:fs/promises')
+          if (existsSync(srcDir) && stSync(srcDir).isDirectory()) {
+            const files = await rd(srcDir)
+            for (const f of files) {
+              const src = join(srcDir, f)
+              if (stSync(src).isFile()) {
+                await copyFile(src, join(targetDir, f))
+              }
+            }
+          } else {
+            // 单个文件
+            const content2 = await readFile(item.path, 'utf-8')
+            const fileName = item.path.split(/[\\/]/).pop() || 'SKILL.md'
+            await writeFile(join(targetDir, fileName), content2, 'utf-8')
+          }
+          // 读 SKILL.md 取 content hash
+          let skillContent = ''
+          try { skillContent = await readFile(join(targetDir, 'SKILL.md'), 'utf-8') } catch { try { skillContent = await readFile(join(targetDir, 'skill.md'), 'utf-8') } catch {} }
+          await upsertEntry(repoId, {
+            name: item.name, description: '', tags: [], group: '', type: 'skill' as const,
+            path: 'skills/' + item.name + '/SKILL.md', version: '0.1.0', contentHash: computeContentHash(skillContent),
+          })
+        } else if (item.kind === 'command' || item.kind === 'agent') {
+          const content = await readFile(item.path, 'utf-8')
+          const targetDir = join(repoPath(repoId), item.kind === 'agent' ? 'agents' : 'prompts')
+          await mkdir(targetDir, { recursive: true })
+          const targetPath = join(targetDir, item.name + '.md')
+          await writeFile(targetPath, content, 'utf-8')
+          await upsertEntry(repoId, {
+            name: item.name, description: '', tags: [], group: '', type: 'prompt' as const,
+            path: (item.kind === 'agent' ? 'agents/' : 'prompts/') + item.name + '.md', version: '0.1.0', contentHash: computeContentHash(content),
+          })
+        } else if (item.kind === 'mcp') {
+          const content = await readFile(item.path, 'utf-8')
+          const targetDir = join(repoPath(repoId), 'mcp', 'configs')
+          await mkdir(targetDir, { recursive: true })
+          const targetPath = join(targetDir, item.name + '.json')
+          await writeFile(targetPath, content, 'utf-8')
+          await upsertEntry(repoId, {
+            name: item.name, description: '', tags: [], group: '', type: 'mcp-config' as const,
+            path: 'mcp/configs/' + item.name + '.json', version: '0.1.0', contentHash: computeContentHash(content),
+          })
+        } else {
+          // hook, rule 等其他类型，放到对应目录
+          const content = await readFile(item.path, 'utf-8')
+          const targetDir = join(repoPath(repoId), item.kind + 's')
+          await mkdir(targetDir, { recursive: true })
+          const targetPath = join(targetDir, item.name + (fileName.includes('.') ? '' : '.md'))
+          await writeFile(targetPath, content, 'utf-8')
+          await upsertEntry(repoId, {
+            name: item.name, description: '', tags: [], group: '', type: 'prompt' as const,
+            path: item.kind + 's/' + item.name + (fileName.includes('.') ? '' : '.md'), version: '0.1.0', contentHash: computeContentHash(content),
+          })
+        }
+        imported++
+        results.push({ ...item, status: 'imported' })
+      } catch (e: any) {
+        skipped++
+        results.push({ ...item, status: 'failed', reason: e.message })
+      }
+    }
+
+    return { imported, skipped, results }
+  })
+
+  // 读取扫描到的文件内容
+  app.post<{ Body: { path: string; kind: string } }>('/api/platforms/file-content', async (req, reply) => {
+    console.log('[file-content] GOT REQUEST:', req.body)
+    const { path, kind } = req.body
+    if (!path) return reply.status(400).send({ error: 'path is required' })
+    const { readFile, readdir, stat } = await import('node:fs/promises')
+    const { existsSync } = await import('node:fs')
+    try {
+      if (!existsSync(path)) return reply.status(404).send({ error: 'File not found: ' + path })
+
+      if (kind === 'skill') {
+        // 读取 SKILL.md 内容：path 可能是目录或文件
+        const { statSync } = await import('node:fs')
+        let mdPath = path
+        try {
+          if (statSync(path).isDirectory()) {
+            if (existsSync(join(path, 'SKILL.md'))) mdPath = join(path, 'SKILL.md')
+            else if (existsSync(join(path, 'skill.md'))) mdPath = join(path, 'skill.md')
+            else return reply.status(404).send({ error: 'SKILL.md not found in: ' + path })
+          }
+        } catch { /* path not found, try as file */ }
+        if (!existsSync(mdPath)) return reply.status(404).send({ error: 'File not found: ' + mdPath })
+        const content = await readFile(mdPath, 'utf-8')
+        return { content, path: mdPath, kind }
+      }
+
+      if (kind === 'mcp') {
+        const content = await readFile(path, 'utf-8')
+        let parsed = null
+        try { parsed = JSON.parse(content) } catch {}
+        return { content, path, kind, parsed }
+      }
+
+      // hook, agent, command, rule — 直接读文件
+      const content = await readFile(path, 'utf-8')
+      return { content, path, kind }
+    } catch (e: any) {
+      return reply.status(500).send({ error: e?.message || 'Read failed' })
+    }
   })
 }
 

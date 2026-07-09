@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // API 层 — 通过 fetch() 调用后端 Fastify 接口
 // 开发时 Vite 代理 /api → localhost:3121
 // ============================================================
@@ -213,6 +213,16 @@ export const api = {
   // Import (drag & drop)
   async importItem(type: string, name: string, files: string[]): Promise<IndexEntry> {
     return post<IndexEntry>('/api/import', { type, name, files })
+  },
+
+    // 获取扫描文件内容
+  async getFileContent(path: string, kind: string): Promise<{ content: string; path: string; kind: string; parsed?: any }> {
+    return post('/api/platforms/file-content', { path, kind })
+  },
+
+  // 从扫描结果导入资源到项目
+  async importResources(items: Array<{ platform: string; kind: string; name: string; path: string }>): Promise<{ imported: number; skipped: number; results: any[] }> {
+    return post('/api/platforms/import', { items })
   },
 
   // Git status
