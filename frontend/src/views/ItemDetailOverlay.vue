@@ -433,7 +433,7 @@ const headerDescription = computed(() => {
         <p class="mx-auto mt-5 max-w-[1380px] text-sm leading-7 text-[#575752]">{{ headerDescription }}</p>
       </header>
       <div class="slide-up mx-auto grid max-w-[1380px] gap-7 p-7 lg:grid-cols-[1fr_400px]">
-        <div>
+        <div class="w-full overflow-hidden">
           <nav v-if="isSuite || isMcp || showFilesTab" class="mb-4 flex gap-8 text-sm">
             <button
               v-if="isSuite"
@@ -472,7 +472,7 @@ const headerDescription = computed(() => {
               @click="switchTab('content')"
             >详情</button>
           </nav>
-          <article class="rounded-2xl border border-[#e9e9e7] bg-white p-6">
+          <article class="rounded-2xl border border-[#e9e9e7] bg-white p-6 overflow-x-hidden">
             <h3 class="text-2xl font-bold text-[#171717]">{{ detailTitle }}</h3>
 
             <div v-if="isSuite && activeTab === 'skills' && suiteItems" class="mt-5 grid gap-3 md:grid-cols-2">
@@ -564,7 +564,7 @@ const headerDescription = computed(() => {
             </div>
 
             <!-- 技能文件 tab：左右分栏 -->
-            <div v-else-if="isSkill && activeTab === 'files'" class="mt-5 flex gap-0 h-[calc(100vh-320px)] min-h-[400px]">
+            <div v-else-if="isSkill && activeTab === 'files'" class="mt-5 flex gap-0 h-[calc(100vh-320px)] min-h-[400px] overflow-hidden">
               <!-- 左侧：文件树 -->
               <div class="w-64 shrink-0 border-r border-[#e9e9e7] overflow-y-auto pr-3">
                 <div v-if="skillFilesLoading" class="text-xs text-[#8d8d8a] animate-pulse py-4 px-2">加载中...</div>
@@ -636,13 +636,13 @@ const headerDescription = computed(() => {
               </div>
 
               <!-- 右侧：内容预览 -->
-              <div class="flex-1 min-w-0 overflow-y-auto pl-4">
+              <div class="flex-1 min-w-0 overflow-x-auto overflow-y-auto pl-4">
                 <div v-if="!selectedFilePath" class="text-sm text-[#8d8d8a] py-8 text-center">选择左侧文件查看内容</div>
                 <div v-else-if="fileContentLoading" class="text-sm text-[#8d8d8a] animate-pulse py-4">加载中...</div>
                 <!-- Markdown 渲染 -->
-                <div v-else-if="selectedFileName.endsWith('.md')" class="prose prose-sm max-w-none text-[#555] leading-7" v-html="renderMarkdown(selectedFileContent)"></div>
+                <div v-else-if="selectedFileName.endsWith('.md')" class="max-w-full prose prose-sm max-w-none text-[#555] leading-7 break-words overflow-x-hidden" v-html="renderMarkdown(selectedFileContent)"></div>
                 <!-- 代码文件 -->
-                <pre v-else class="text-xs font-mono text-[#171717] whitespace-pre-wrap break-all leading-relaxed m-0">{{ selectedFileContent }}</pre>
+                <div v-else class="max-w-full"><pre class="text-xs font-mono text-[#171717] whitespace-pre-wrap break-all leading-relaxed m-0">{{ selectedFileContent }}</pre></div>
               </div>
             </div>
 
@@ -660,7 +660,7 @@ const headerDescription = computed(() => {
             <h4 v-if="!isPrompt" class="mt-6 border-b border-[#e9e9e7] pb-2 text-lg font-bold text-[#171717]">它是什么？</h4>
             <p v-if="detailLoading" class="mt-4 text-sm text-[#8d8d8a] animate-pulse">加载详情中...</p>
             <p v-else-if="detailError" class="mt-4 text-sm leading-7 text-red-500">{{ detailError }}</p>
-            <div v-else-if="detailContent" class="mt-4 prose prose-sm max-w-none text-[#555] leading-7" v-html="renderMarkdown(detailContent)"></div>
+            <div v-else-if="detailContent" class="mt-4 prose prose-sm max-w-none text-[#555] leading-7 break-words overflow-x-hidden" v-html="renderMarkdown(detailContent)"></div>
             <p v-else class="mt-4 text-sm leading-7 text-[#555]">{{ displayItem.description }}</p>
             </template>
           </article>
